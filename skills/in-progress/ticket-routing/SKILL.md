@@ -13,7 +13,7 @@ Every ticket carries a **route**: a tier, an effort and a one-line reason. Draft
   `- **Route:** <tier> · effort <medium|high> — <reason>`
   For example `- **Route:** cheap · effort medium — renames one field in three tests, no stored type`.
 - **Tier**: `strong`, `medium` or `cheap`, named for the ticket's difficulty, never for a model.
-- **Risk area**: persistence, stored or wire types, queues, concurrency, a trust boundary, risky UI (how the page redraws, layout switching, event-handler lifetimes), and any area the repo's `docs/agents/ticket-routing.md` adds.
+- **Risk area**: persistence (changing a stored shape, a lock or the write rules; saving through an existing store's interface is not), stored or wire types, queues, concurrency, a trust boundary, risky UI (how the page redraws, layout switching, event-handler lifetimes), and any area the repo's `docs/agents/ticket-routing.md` adds.
 - **Presentational UI**: every other UI change: copy, CSS, labels, placement, a new control over existing state.
 
 ## Tier
@@ -27,6 +27,8 @@ A ticket is `cheap` only when all five hold:
 5. It edits about three source files at most, not counting tests and docs.
 
 A well-specified ticket outside the risk areas that misses another rule is `medium`; presentational UI is `medium`. A ticket in a risk area, or with any design left open, is `strong`. File count and a new module raise the tier, never the effort.
+
+A ticket only the user can do (a hand check, labelling) routes `- **Route:** human — <reason>`. No implementer is spawned for it: hand it to the user, and its dependents wait until the user reports it done.
 
 ## Effort
 
@@ -53,7 +55,7 @@ Done when every ticket has a well-formed route line the user has seen.
 ## Spawning implementers
 
 1. **Start of a run.** Run `printenv CLAUDE_CODE_EFFORT_LEVEL CLAUDE_CODE_SUBAGENT_MODEL_FORCE`. When it prints anything, stop and ask the user to unset it: the first beats every per-call effort, the second every per-call model.
-2. **At spawn time.** Re-read the ticket and re-check its route by the rules above. When the ticket grew, raise its tier and say why in the run's report; only the user lowers a tier. Read a missing or malformed route as `strong · effort high`.
+2. **At spawn time.** Re-read the ticket and re-check its route by the rules above. When the ticket grew, raise its tier and say why in the run's report; only the user lowers a tier. Read a missing or malformed route as `strong · effort high`; a `human` route is well-formed.
 3. **Spawn** every implementer as a fresh subagent: an Agent call without `subagent_type: "fork"`, since a fork ignores a per-call model and effort. Pass `model` from the tier's row and `effort` from the route on every call, retries and escalations included.
 4. **Escalation.** On a red check, resume the same implementer once with the check's failing tail. A second red check, or an implementer that ends with an error, escalates the ticket one tier up at the same effort: discard its worktree and branch, and spawn the next tier's implementer fresh. A `strong` ticket has no tier above it: report it to the user.
 5. **Route outcome.** In each ticket's closing comment (or the PR body when no issue closes), add one line starting exactly `Route outcome:`: each attempt's tier·effort and model, then its result (`pass`, `red`, `error`), joined by `→`. For example `Route outcome: cheap·medium haiku → red,red → medium·medium sonnet → pass`. These lines are the evidence for retuning the rules.
