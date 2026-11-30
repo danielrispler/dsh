@@ -855,5 +855,91 @@ class NudgeTest(unittest.TestCase):
         self.assertIn("Alpha leads.", self.f.load("beta", session="s4", agent="ag1"))
 
 
+class StaleTest(unittest.TestCase):
+    def setUp(self):
+        self.f = Fixture()
+        self.addCleanup(self.f.cleanup)
+        self.f.personal_skill("alpha")
+        self.f.personal_skill("beta")
+        self.f.approve("alpha", "beta", "alpha", "Alpha leads.\n")
+
+    def edit(self, name):
+        self.f.personal_skill(name, "---\nname: %s\n---\nEdited rules.\n" % name)
+
+    def test_editing_a_bridged_skill_stops_injection_and_nudges_once_per_session(self):
+        self.edit("beta")
+        self.assertIsNone(self.f.load_nudge("alpha", session="s1"))
+        msg = self.f.load_nudge("beta", session="s1")
+        self.assertIn("alpha", msg)
+        self.assertIn("beta", msg)
+        self.assertIn("/truce", msg)
+        self.assertIsNone(self.f.load("beta", session="s1"))
+        self.assertIsNone(self.f.load_nudge("alpha", session="s1"))
+
+    def test_undoing_the_edit_injects_again_with_no_nudge(self):
+        original = (self.f.home / ".claude" / "skills" / "beta" / "SKILL.md").read_text()
+        self.edit("beta")
+        self.f.load_nudge("alpha", session="s1")
+        self.assertIsNotNone(self.f.load_nudge("beta", session="s1"))
+        self.f.personal_skill("beta", original)
+
+        self.assertIsNone(self.f.load_nudge("alpha", session="s2"))
+        p = self.f.run(["hook"], self.f.load_event("beta", "s2"))
+        out = json.loads(p.stdout)
+        self.assertIn("Alpha leads.", out["hookSpecificOutput"]["additionalContext"])
+        self.assertNotIn("systemMessage", out)
+
+
+class VerdictEditTest(unittest.TestCase):
+    def setUp(self):
+        self.f = Fixture()
+        self.addCleanup(self.f.cleanup)
+        self.f.personal_skill("alpha")
+        self.f.personal_skill("beta")
+
+    def settle(self, verdict):
+        self.f.answer(verdict, 0.9, "alpha asks first, beta builds first")
+        self.f.load("alpha", session="detect")
+        self.f.load("beta", session="detect")
+        self.f.wait_state("alpha", "beta", "clash" if verdict == "CLASH" else "no-clash")
+
+    def test_editing_a_skill_of_a_clash_pair_sets_it_unseen_and_starts_the_detector(self):
+        self.settle("CLASH")
+        self.f.stub_env["STUB_WAIT"] = "1"
+        before = len(self.f.calls())
+        self.f.personal_skill("beta", "---\nname: beta\n---\nEdited rules.\n")
+        self.f.load("alpha", session="s1")
+        self.assertIsNone(self.f.load_nudge("beta", session="s1"))
+        rec = self.f.show("alpha", "beta")
+        self.assertEqual((rec["state"], rec["verdict"], rec["verdict_hashes"]), ("unseen", None, None))
+        self.f.wait(lambda: len(self.f.calls()) > before, "a new Detector call")
+        self.f.release()
+        self.f.wait_state("alpha", "beta", "clash")
+
+    def test_skill_edited_mid_session_is_rehashed_at_the_next_load(self):
+        self.settle("NO_CLASH")
+        self.f.personal_skill("gamma")
+        self.f.load("alpha", session="s1")
+        self.f.load("beta", session="s1")
+        self.assertEqual(self.f.show("alpha", "beta")["state"], "no-clash")
+        self.f.personal_skill("beta", "---\nname: beta\n---\nEdited mid-session.\n")
+        self.f.load("gamma", session="s1")
+        self.assertEqual(self.f.show("alpha", "beta")["state"], "unseen")
+
+    def test_same_name_with_different_content_in_another_project_is_stale_there(self):
+        self.f.approve("alpha", "beta", "alpha", "Alpha leads.\n")
+        other = self.f.tmp / "other"
+        (other / ".git").mkdir(parents=True)
+        (self.f.home / ".claude" / "skills" / "beta" / "SKILL.md").unlink()
+        self.f._skill(other / ".claude" / "skills", "beta", "---\nname: beta\n---\nThe other repo's beta.\n")
+        for skill in ("alpha", "beta"):
+            event = json.loads(self.f.load_event(skill, "s1"))
+            event["cwd"] = str(other)
+            p = self.f.run(["hook"], json.dumps(event))
+        out = json.loads(p.stdout)
+        self.assertIn("Stale", out["systemMessage"])
+        self.assertNotIn("hookSpecificOutput", out)
+
+
 if __name__ == "__main__":
     unittest.main()
