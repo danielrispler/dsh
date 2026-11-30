@@ -8,6 +8,8 @@ Skills live under `skills/`, grouped into bucket folders:
 
 Every new skill starts in `in-progress/` and moves to a bucket once it has worked in a real repo.
 
+Work moves from `$grilling` to `$to-spec`, `$to-tickets`, then implementation. Specs and tickets are local Markdown: to read, write, claim or implement them, read `docs/agents/issue-tracker.md`. When drafting tickets or spawning implementers, use `$ticket-routing`. Planning runs at effort `high`, `/implement-spec`'s orchestration at `medium`; the user sets them with `--effort` or `/effort`, since a session cannot change its own effort.
+
 A skill that needs per-repo settings reads them from `docs/agents/<name>.md` in the repo, and `setup-dsh` gains a section that writes that doc. Skill text names no specific repo, person or machine path: dsh is public.
 
 Every skill in `skills/{engineering,productivity,misc}/` must have a reference in the top-level `README.md` and an entry in `.claude-plugin/plugin.json` (path form `skills/<bucket>/<name>`). Skills in `in-progress/` and `deprecated/` must not appear in either.
