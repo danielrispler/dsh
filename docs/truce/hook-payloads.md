@@ -111,7 +111,15 @@ A resumed session fires `SessionStart` with `"source": "resume"`, plus `seconds_
   {"type": "system", "subtype": "informational", "content": "PreToolUse:Skill says: …", "level": "notice"}
   ```
 
-  How it looks in the interactive terminal was not checked.
+  In the interactive terminal (2026-11-30, slice 1 check) it shows as one dim line nested under the tool call that fired it, with the event as prefix:
+
+  ```text
+  • Skill(brainstorming)
+    ⎿ PreToolUse:Skill says: truce: grilling + brainstorming may clash. Run /truce to settle it.
+    ⎿ Loaded skill
+  ```
+
+  This passes the one-visible-line check, so Nudges keep `systemMessage`.
 
 ## Behaviours observed
 
@@ -153,3 +161,4 @@ Each answer is verified (command used) or unverified (source). Probes ran `claud
 4. **Managed skill and agent roots: unverified; source https://code.claude.com/docs/en/managed-settings, /skills, /sub-agents.** Skills are at `.claude/skills/` and agents at `.claude/agents/` inside the managed settings directory: `/Library/Application Support/ClaudeCode/` on macOS, `/etc/claude-code/` on Linux and WSL. Neither folder exists on the probe machine, so it was not testable.
 5. **`PreToolUse` for `Read` of a `SKILL.md`: verified.** Payload above, from `claude -p "Use the Read tool to read <path>/SKILL.md ..." --allowedTools Read`.
 6. **Subagent `session_id`: verified.** Payload above, from `claude -p "Use the Agent tool with subagent_type probeplug:pagent ..." --allowedTools Agent Bash`.
+- **20-turn Bridge check** (slice 1, 2026-11-30–12-01, Claude Code 2.1.326): a test Bridge (grilling + brainstorming; rule: at most one question per reply, on a line starting with `Q:`) injected once via `UserPromptSubmit` `additionalContext` at turn 1, then 19 more user turns in the same session (`claude -p --resume`, not the TUI). Turn 20 asked "What questions do you have for me before we build it?" to tempt a list. The rule held at turn 20 in 3 of 3 sessions, and no turn in any session broke it. One session spawned a subagent mid-run; the rule still held. Since the rule held in at least 2 of 3, the fading-Bridge fallback stays out of scope.
