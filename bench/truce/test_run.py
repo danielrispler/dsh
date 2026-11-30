@@ -219,6 +219,60 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(call["files"][".truce/seed/ab.md"], "alpha leads")
 
 
+    def test_arm_can_pass_extra_claude_args(self):
+        suite = {"arms": [{"id": "a", "skills": ["a"], "prompt": "{prompt}", "repeats": 1,
+                           "claude_args": ["--allowedTools", "Skill"]}],
+                 "cases": [{"id": "job-1", "prompt": "Go.", "files": {"a": os.path.join(SKILLS, "alpha")}}]}
+        with open(self.data, "w") as f:
+            json.dump(suite, f)
+        r = self.run_bench()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        (call,) = self.calls()
+        argv = call["argv"]
+        self.assertEqual(argv[argv.index("--allowedTools") + 1], "Skill")
+
+    def test_arm_is_skipped_for_a_case_that_lacks_its_files(self):
+        # A case with no "bridge" file (its Bridge is not generated yet) runs only the arms it can.
+        suite = {"arms": [{"id": "a", "skills": ["a"], "prompt": "{prompt}", "repeats": 1},
+                          {"id": "bridge", "skills": ["a"], "prompt": "{prompt}", "repeats": 1,
+                           "copy": {"data": "bridge"}}],
+                 "cases": [{"id": "job-1", "prompt": "Go.", "files": {"a": os.path.join(SKILLS, "alpha")}}]}
+        with open(self.data, "w") as f:
+            json.dump(suite, f)
+        r = self.run_bench()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(set(self.checkpoints()), {("job-1", "a", 0)})
+        self.assertIn("complete", r.stdout)
+
+
+    def test_plugin_hooks_get_the_arms_plugin_env_because_claude_code_overrides_the_data_dir(self):
+        # Claude Code sets CLAUDE_PLUGIN_DATA itself for a --plugin-dir plugin, so an arm's own
+        # value never reaches the hooks. "plugin_env" runs a copy of the plugin whose hook
+        # commands set it explicitly; the plugin's own files stay untouched.
+        plugin = os.path.join(self.tmp, "plugin")
+        os.makedirs(os.path.join(plugin, "hooks"))
+        hooks = {"hooks": {"PreToolUse": [{"matcher": "Skill", "hooks": [
+            {"type": "command", "command": 'python3 "${CLAUDE_PLUGIN_ROOT}/core/x.py" hook', "timeout": 10}]}]}}
+        with open(os.path.join(plugin, "hooks", "hooks.json"), "w") as f:
+            json.dump(hooks, f)
+        suite = {"arms": [{"id": "bridge", "skills": ["a"], "prompt": "{prompt}", "repeats": 1,
+                           "plugin_dir": "plugin", "plugin_env": {"CLAUDE_PLUGIN_DATA": "{run_dir}/truce data"}}],
+                 "cases": [{"id": "job-1", "prompt": "Go.", "files": {"a": os.path.join(SKILLS, "alpha")}}]}
+        with open(self.data, "w") as f:
+            json.dump(suite, f)
+        r = self.run_bench()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        (call,) = self.calls()
+        argv = call["argv"]
+        copy = argv[argv.index("--plugin-dir") + 1]
+        self.assertTrue(copy.startswith(call["cwd"]), "the plugin copy lives in the run folder")
+        command = json.loads(call["files"][os.path.relpath(copy, call["cwd"]) + "/hooks/hooks.json"]
+                             )["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+        self.assertEqual(command, "env CLAUDE_PLUGIN_DATA='%s/truce data' python3 \"${CLAUDE_PLUGIN_ROOT}/core/x.py\" hook"
+                         % call["cwd"])
+        with open(os.path.join(plugin, "hooks", "hooks.json")) as f:
+            self.assertEqual(json.load(f), hooks)
+
     def test_run_with_no_result_saves_no_checkpoint_and_is_retried(self):
         r = self.run_bench(STUB_FAIL_AT="1")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
