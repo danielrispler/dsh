@@ -3,6 +3,8 @@
     truce.py hook                          hook event JSON on stdin, hook JSON (or nothing) on stdout
     truce.py approve <a> <b> --lead <name> Bridge text on stdin; stores the Pair as bridged
     truce.py show <a> <b>                  the Pair's record as JSON, with its Bridge file path
+    truce.py status                        JSON: pending Clashes, Stale Bridges, unavailable count, Bridge and Allow counts
+    truce.py allow <a> <b>                 mark the Pair as needing no Bridge (prints nothing)
     truce.py detect <a> <path-a> <b> <path-b>
                                            run the Detector for a Pair now and store its Verdict
                                            (the hook starts this detached)
@@ -284,6 +286,20 @@ class Store:
 
     def get_record(self, a, b):
         return self._read_json(self.record_path(a, b))
+
+    def all_records(self):
+        """Every Pair record on disk, in file order; unreadable files are skipped."""
+        folder = self._path("pairs")
+        records = []
+        for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+            if name.endswith(".json"):
+                try:
+                    rec = self._read_json(os.path.join(folder, name))
+                except ValueError:
+                    continue
+                if isinstance(rec, dict) and isinstance(rec.get("skills"), list) and len(rec["skills"]) == 2:
+                    records.append(rec)
+        return records
 
     @staticmethod
     def new_record(a, b):
@@ -688,6 +704,60 @@ def cmd_show(args):
     return 0
 
 
+def cmd_status(args):
+    """Print what `/truce` shows. Pairs whose skills can't be resolved here are counted, never listed."""
+    if args:
+        print("usage: truce.py status", file=sys.stderr)
+        return 2
+    cwd = os.getcwd()
+    out = {"pending": [], "stale": [], "unavailable": 0, "bridges": 0, "allows": 0}
+    for rec in store().all_records():
+        a, b = rec["skills"]
+        state = rec.get("state")
+        out["bridges"] += state == "bridged"
+        out["allows"] += state == "allowed"
+        if state not in ("clash", "bridged"):
+            continue
+        found = [resolve_skill(n, cwd) for n in (a, b)]
+        if not all(found):
+            out["unavailable"] += 1
+            continue
+        hashes = {n: skill_hash(r[1]) for n, r in zip((a, b), found)}
+        if state == "clash" and rec.get("verdict_hashes") == hashes:  # an older Verdict is reset at the next load
+            out["pending"].append({"skills": [a, b], "reason": rec.get("reason")})
+        elif state == "bridged" and rec.get("bridge_hashes") != hashes:
+            out["stale"].append({"skills": [a, b], "lead": rec.get("lead")})
+    json.dump(out, sys.stdout, indent=2)
+    print()
+    return 0
+
+
+def cmd_allow(args):
+    """Mark a Pair as needing no Bridge. Bridge text stays on disk. Without a record, both skills must resolve."""
+    if len(args) != 2:
+        print("usage: truce.py allow <a> <b>", file=sys.stderr)
+        return 2
+    cwd = os.getcwd()
+    names = [(resolve_skill(n, cwd) or (n,))[0] for n in args]  # an unresolved name counts as typed
+    if names[0] == names[1]:
+        print("truce: a Pair needs two different skills", file=sys.stderr)
+        return 1
+    a, b = sorted(names)
+    st = store()
+    with st.lock():
+        rec = st.get_record(a, b)
+        if rec is None:
+            missing = [n for n in args if not resolve_skill(n, cwd)]
+            if missing:
+                print("truce: skill not found: %s" % missing[0], file=sys.stderr)
+                return 1
+            rec = Store.new_record(a, b)
+        if rec["state"] != "allowed":
+            rec["state"] = "allowed"
+            st.put_record(rec)
+    return 0
+
+
 def cmd_detect(args):
     """Run the Detector for a Pair and store its Verdict only if the Pair is still unseen."""
     if len(args) != 4:
@@ -724,7 +794,7 @@ def _detect(st, a, path_a, b, path_b):
     return 0
 
 
-COMMANDS = {"hook": cmd_hook, "approve": cmd_approve, "show": cmd_show, "detect": cmd_detect}
+COMMANDS = {"hook": cmd_hook, "approve": cmd_approve, "allow": cmd_allow, "show": cmd_show, "status": cmd_status, "detect": cmd_detect}
 
 
 def main(argv):

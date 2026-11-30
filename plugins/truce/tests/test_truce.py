@@ -941,5 +941,108 @@ class VerdictEditTest(unittest.TestCase):
         self.assertNotIn("hookSpecificOutput", out)
 
 
+class StateCommandsTest(unittest.TestCase):
+    """`status` and `allow`: the state commands behind `/truce` and `/truce allow`."""
+
+    def setUp(self):
+        self.f = Fixture()
+        self.addCleanup(self.f.cleanup)
+
+    def clash(self, a, b, reason="a asks first, b builds first"):
+        self.f.personal_skill(a)
+        self.f.personal_skill(b)
+        self.f.answer("CLASH", 0.9, reason)
+        self.f.load(a, session="detect-" + a)
+        self.f.load(b, session="detect-" + a)
+        self.f.wait_state(a, b, "clash")
+        self.f.wait_detectors_done(len(self.f.calls()))
+
+    def bridge(self, a, b):
+        self.f.personal_skill(a)
+        self.f.personal_skill(b)
+        self.assertEqual(self.f.approve(a, b, a, "%s leads.\n" % a).returncode, 0)
+
+    def status(self):
+        p = self.f.run(["status"])
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return json.loads(p.stdout)
+
+    def test_status_lists_a_pending_clash_with_its_reason(self):
+        self.clash("alpha", "beta", "alpha asks first, beta builds first")
+        st = self.status()
+        self.assertEqual(st["pending"], [{"skills": ["alpha", "beta"], "reason": "alpha asks first, beta builds first"}])
+        self.assertEqual((st["stale"], st["unavailable"], st["bridges"], st["allows"]), ([], 0, 0, 0))
+
+    def test_status_lists_stale_bridges_not_fresh_ones_and_counts_bridges(self):
+        self.bridge("alpha", "beta")
+        self.bridge("gamma", "delta")
+        self.f.personal_skill("delta", "---\nname: delta\n---\nEdited rules.\n")
+        st = self.status()
+        self.assertEqual(st["stale"], [{"skills": ["delta", "gamma"], "lead": "gamma"}])
+        self.assertEqual((st["pending"], st["bridges"]), ([], 2))
+
+    def test_pairs_with_a_skill_not_available_here_are_counted_not_listed(self):
+        self.clash("alpha", "beta")
+        self.bridge("gamma", "delta")
+        shutil.rmtree(self.f.home / ".claude" / "skills" / "beta")
+        shutil.rmtree(self.f.home / ".claude" / "skills" / "gamma")
+        st = self.status()
+        self.assertEqual((st["pending"], st["stale"], st["unavailable"]), ([], [], 2))
+
+    def test_allowed_pairs_are_counted_and_not_listed(self):
+        self.clash("alpha", "beta")
+        self.assertEqual(self.f.run(["allow", "alpha", "beta"]).returncode, 0)
+        st = self.status()
+        self.assertEqual((st["pending"], st["allows"], st["unavailable"]), ([], 1, 0))
+
+    def test_allow_turns_a_clash_into_an_allow(self):
+        self.clash("alpha", "beta")
+        self.assertEqual(self.f.run(["allow", "beta", "alpha"]).returncode, 0)
+        self.assertEqual(self.f.show("alpha", "beta")["state"], "allowed")
+
+    def test_allow_on_a_bridged_pair_keeps_the_text_but_stops_injection(self):
+        self.bridge("alpha", "beta")
+        self.assertEqual(self.f.run(["allow", "alpha", "beta"]).returncode, 0)
+        rec = self.f.show("alpha", "beta")
+        self.assertEqual(rec["state"], "allowed")
+        self.assertEqual(Path(rec["bridge_path"]).read_text(), "alpha leads.\n")
+        self.f.load("alpha", session="s1")
+        self.assertIsNone(self.f.load("beta", session="s1"))
+
+    def test_allow_on_an_unseen_pair_and_again_on_an_allowed_one(self):
+        self.f.personal_skill("alpha")
+        self.f.personal_skill("beta")
+        self.assertEqual(self.f.run(["allow", "alpha", "beta"]).returncode, 0)
+        first = self.f.show("alpha", "beta")
+        self.assertEqual(first["state"], "allowed")
+        self.assertEqual(self.f.run(["allow", "alpha", "beta"]).returncode, 0)
+        self.assertEqual(self.f.show("alpha", "beta"), first)
+
+    def test_allowing_unknown_names_errors_and_stores_nothing(self):
+        self.f.personal_skill("alpha")
+        for pair in (("nope", "nada"), ("alpha", "nada"), ("alpha", "alpha")):
+            p = self.f.run(["allow"] + list(pair))
+            self.assertNotEqual(p.returncode, 0, pair)
+        self.assertFalse((self.f.data / "pairs").exists())
+
+    def test_allow_works_for_a_pair_with_a_missing_skill_when_a_record_exists(self):
+        self.clash("alpha", "beta")
+        shutil.rmtree(self.f.home / ".claude" / "skills" / "beta")
+        self.assertEqual(self.f.run(["allow", "alpha", "beta"]).returncode, 0)
+        self.assertEqual(self.f.show("alpha", "beta")["state"], "allowed")
+
+    def test_an_allowed_pair_stays_allowed_and_silent_after_either_skill_is_edited(self):
+        self.clash("alpha", "beta")
+        self.f.run(["allow", "alpha", "beta"])
+        self.f.personal_skill("alpha", "---\nname: alpha\n---\nEdited rules.\n")
+        self.f.personal_skill("beta", "---\nname: beta\n---\nEdited too.\n")
+        before = len(self.f.calls())
+        self.assertIsNone(self.f.load_nudge("alpha", session="s1"))
+        self.assertIsNone(self.f.load_nudge("beta", session="s1"))
+        self.assertEqual(self.f.show("alpha", "beta")["state"], "allowed")
+        self.assertEqual(len(self.f.calls()), before)
+        self.assertEqual(self.status()["pending"], [])
+
+
 if __name__ == "__main__":
     unittest.main()
