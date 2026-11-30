@@ -48,8 +48,8 @@ def _read_json_file(path):
         return {}
 
 
-def enabled_plugin_roots(cwd):
-    """[(plugin name, skills folder)] for plugins that are enabled, at their installed version only."""
+def enabled_plugin_roots(cwd, sub="skills"):
+    """[(plugin name, `sub` folder)] for plugins that are enabled, at their installed version only."""
     home = os.path.join(os.path.expanduser("~"), ".claude")
     layers = [os.path.join(home, "settings.json")]
     for d in reversed(project_dirs(cwd)):
@@ -72,16 +72,73 @@ def enabled_plugin_roots(cwd):
         unscoped = [e for e in entries if not e.get("projectPath")]
         chosen = (scoped or unscoped or [None])[-1]
         if chosen:
-            roots.append((key.split("@")[0], os.path.join(chosen["installPath"], "skills")))
+            roots.append((key.split("@")[0], os.path.join(chosen["installPath"], sub)))
     return roots
+
+
+def _roots(cwd, sub):
+    roots = [("", os.path.join(managed_dir(), ".claude", sub)),
+             ("", os.path.join(os.path.expanduser("~"), ".claude", sub))]
+    roots += [("", os.path.join(d, ".claude", sub)) for d in project_dirs(cwd)]
+    return roots + [(plugin + ":", folder) for plugin, folder in enabled_plugin_roots(cwd, sub)]
 
 
 def skill_roots(cwd):
     """[(name prefix, folder)] in Claude Code's precedence: managed, personal, project (cwd up to the repo root), plugins."""
-    roots = [("", os.path.join(managed_dir(), ".claude", "skills")),
-             ("", os.path.join(os.path.expanduser("~"), ".claude", "skills"))]
-    roots += [("", os.path.join(d, ".claude", "skills")) for d in project_dirs(cwd)]
-    return roots + [(plugin + ":", folder) for plugin, folder in enabled_plugin_roots(cwd)]
+    return _roots(cwd, "skills")
+
+
+def agent_roots(cwd):
+    """The same roots for agent definitions (`<root>/<agent>.md`), plugin agents prefixed `plugin:`."""
+    return _roots(cwd, "agents")
+
+
+def frontmatter_skills(path):
+    """The `skills:` list of an agent definition's frontmatter (block or inline list); [] when absent."""
+    try:
+        with open(path) as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return []
+    if not lines or lines[0].strip() != "---":
+        return []
+    skills, in_list = [], False
+    for line in lines[1:]:
+        if line.strip() == "---":
+            break
+        if in_list and line.strip().startswith("-"):
+            skills.append(line.strip()[1:].strip().strip("\"'"))
+            continue
+        in_list = False
+        key, _, value = line.partition(":")
+        if key.strip() == "skills" and not line.startswith((" ", "\t")):
+            value = value.strip()
+            if value.startswith("["):
+                skills += [v.strip().strip("\"'") for v in value.strip("[]").split(",") if v.strip()]
+            elif value:
+                skills.append(value.strip("\"'"))
+            else:
+                in_list = True
+    return [n for n in skills if n]
+
+
+def resolve_agent_skills(agent_type, cwd):
+    """The skills an agent definition preloads, resolved to {canonical name: SKILL.md path}.
+
+    Built-in agents have no definition file, so they (and unknown names) resolve to nothing."""
+    if not agent_type or "/" in agent_type:
+        return {}
+    plugin, _, name = agent_type.rpartition(":")
+    if name in ("", ".", ".."):
+        return {}
+    for prefix, root in agent_roots(cwd):
+        if plugin and prefix != plugin + ":":
+            continue
+        path = os.path.join(root, name + ".md")
+        if os.path.isfile(path):
+            found = (resolve_skill(n, cwd) for n in frontmatter_skills(path))
+            return {n: p for n, p in filter(None, found)}
+    return {}
 
 
 def resolve_skill(name, cwd):
@@ -280,15 +337,27 @@ def store():
 def on_skill_load(event, resolved):
     """Record the skill, then handle every active Pair; return the Bridges to inject."""
     name, path = resolved
+    return _record_and_handle(event, {name: path})
+
+
+def on_subagent_start(event):
+    """Record the skills the started subagent preloads (for that subagent only), then handle its Pairs."""
+    skills = resolve_agent_skills(event.get("agent_type"), event.get("cwd") or os.getcwd())
+    if not skills or not event.get("agent_id"):
+        return []
+    return _record_and_handle(event, skills)
+
+
+def _record_and_handle(event, skills):
     session_id, agent_id = event.get("session_id") or "", event.get("agent_id")
     st = store()
     with st.lock():
-        return _handle_active_pairs(st, session_id, agent_id, name, path)
+        return _handle_active_pairs(st, session_id, agent_id, skills)
 
 
-def _handle_active_pairs(st, session_id, agent_id, name, path):
+def _handle_active_pairs(st, session_id, agent_id, skills):
     session = st.get_session(session_id, agent_id)
-    session["skills"][name] = path
+    session["skills"].update(skills)
     hashes = {n: skill_hash(p) for n, p in session["skills"].items()}
     active = sorted(n for n, h in hashes.items() if h)
     bridges = []
@@ -315,14 +384,16 @@ def cmd_hook(_args):
     if os.environ.get("TRUCE_INTERNAL") == "1":
         return 0  # truce's own model calls must never trigger truce
     event = json.load(sys.stdin)
-    resolved = resolve_event(event)
-    if resolved:
-        bridges = on_skill_load(event, resolved)
-        if bridges:
-            json.dump({"hookSpecificOutput": {
-                "hookEventName": event["hook_event_name"],
-                "additionalContext": "\n\n".join(bridges),
-            }}, sys.stdout)
+    if event.get("hook_event_name") == "SubagentStart":
+        bridges = on_subagent_start(event)
+    else:
+        resolved = resolve_event(event)
+        bridges = on_skill_load(event, resolved) if resolved else []
+    if bridges:
+        json.dump({"hookSpecificOutput": {
+            "hookEventName": event["hook_event_name"],
+            "additionalContext": "\n\n".join(bridges),
+        }}, sys.stdout)
     return 0
 
 

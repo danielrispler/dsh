@@ -71,6 +71,23 @@ class Fixture:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(doc))
 
+    @staticmethod
+    def agent(root, name, skills=()):
+        """An agent definition `<root>/<name>.md` whose frontmatter preloads `skills`."""
+        root = Path(root)
+        root.mkdir(parents=True, exist_ok=True)
+        lines = ["---", "name: %s" % name, "description: test agent"]
+        if skills:
+            lines += ["skills:"] + ["  - %s" % s for s in skills]
+        (root / (name + ".md")).write_text("\n".join(lines + ["---", "You are %s." % name, ""]))
+
+    def personal_agent(self, name, skills=()):
+        self.agent(self.home / ".claude" / "agents", name, skills)
+
+    def subagent_start(self, agent_type, agent_id="agent-1", session="sess-1", **extra_env):
+        return self.hook({"hook_event_name": "SubagentStart", "session_id": session,
+                          "agent_type": agent_type, "agent_id": agent_id}, **extra_env)
+
     def env(self, **extra):
         env = {k: v for k, v in os.environ.items() if k not in ("TRUCE_INTERNAL", "CI", "CLAUDE_PLUGIN_DATA")}
         env["HOME"] = str(self.home)
@@ -432,10 +449,43 @@ class TruceTest(unittest.TestCase):
         run_hook("/repo/.claude/skills/x/SKILL.md")
         self.assertTrue(log.exists(), "python did not run for a SKILL.md read")
 
+    def test_subagent_preloading_a_bridged_pair_gets_the_bridge_once(self):
+        self.f.personal_skill("alpha")
+        self.f.personal_skill("beta")
+        self.f.approve("alpha", "beta", "beta", "Beta leads.\n")
+        self.f.personal_agent("worker", skills=["alpha", "beta"])
+
+        self.assertIn("Beta leads.", self.f.subagent_start("worker"))
+        self.assertEqual(self.f.last_event_name, "SubagentStart")
+        self.assertIsNone(self.f.subagent_start("worker"))
+        # the main session's once-per-session state is unaffected
+        self.f.load("alpha")
+        self.assertIn("Beta leads.", self.f.load("beta"))
+
+    def test_built_in_agents_do_nothing(self):
+        self.f.personal_skill("alpha")
+        self.f.personal_skill("beta")
+        self.f.approve("alpha", "beta", "beta", "Beta leads.\n")
+        for agent_type in ("general-purpose", "Explore", "Plan"):
+            self.assertIsNone(self.f.subagent_start(agent_type, agent_id="a-" + agent_type))
+        self.assertFalse((self.f.data / "sessions").exists())
+
+    def test_plugin_agent_is_resolved_with_its_plugin_prefix(self):
+        install = self.f.plugin("plug", skills=["gamma"])
+        self.f.personal_skill("alpha")
+        self.f.agent(install / "agents", "pagent", skills=["alpha", "plug:gamma"])
+        self.f.approve("alpha", "plug:gamma", "alpha", "Alpha leads over gamma.\n")
+
+        self.assertIn("Alpha leads over gamma.", self.f.subagent_start("plug:pagent"))
+
     def test_hooks_json_registers_the_read_and_command_hooks(self):
         hooks = json.loads((CORE.parents[1] / "hooks" / "hooks.json").read_text())["hooks"]
         self.assertEqual(sorted(e["matcher"] for e in hooks["PreToolUse"]), ["Read", "Skill"])
         self.assertIn("UserPromptExpansion", hooks)
+
+    def test_hooks_json_registers_subagent_start(self):
+        hooks = json.loads((CORE.parents[1] / "hooks" / "hooks.json").read_text())["hooks"]
+        self.assertIn("SubagentStart", hooks)
 
 
 if __name__ == "__main__":
