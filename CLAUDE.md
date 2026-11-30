@@ -1,9 +1,4 @@
-Skills split into two trees under `skills/`:
-
-- `skills/internal/` — skills that live in this repo, grouped into bucket folders.
-- `skills/external/` — vendored copies of third-party skill repos (cloned in, `.git` stripped). Each holds a `REFERENCE.md` recording its upstream source. `SKILL.md` files live under `external/`, but the link/list scripts and `plugin.json`/top-level `README.md` cover `skills/internal/` only — externals stay unregistered and are not linked locally.
-
-Bucket folders under `skills/internal/`:
+Skills live under `skills/`, grouped into bucket folders:
 
 - `engineering/` — daily code work
 - `productivity/` — daily non-code workflow tools
@@ -15,7 +10,7 @@ Every new skill starts in `in-progress/` and moves to a bucket once it has worke
 
 A skill that needs per-repo settings reads them from `docs/agents/<name>.md` in the repo, and `setup-dsh` gains a section that writes that doc. Skill text names no specific repo, person or machine path: dsh is public.
 
-Every skill in `skills/internal/{engineering,productivity,misc}/` must have a reference in the top-level `README.md` and an entry in `.claude-plugin/plugin.json` (path form `skills/internal/<bucket>/<name>`). Skills in `in-progress/` and `deprecated/`, and everything under `external/`, must not appear in either.
+Every skill in `skills/{engineering,productivity,misc}/` must have a reference in the top-level `README.md` and an entry in `.claude-plugin/plugin.json` (path form `skills/<bucket>/<name>`). Skills in `in-progress/` and `deprecated/` must not appear in either.
 
 Each skill entry in the top-level `README.md` must link the skill name to its `SKILL.md`.
 
@@ -25,7 +20,7 @@ Each bucket folder has a `README.md` that lists every skill in the bucket with a
 
 `plugins/` is a separate top-level tree of full Claude Code **plugins** (commands + agents +
 hooks + skills), vendored from `anthropics/claude-plugins-official` with `.git` stripped and a
-`REFERENCE.md` each — same convention as `skills/external/`. `dsh` is itself the marketplace:
+`REFERENCE.md` each. `dsh` is itself the marketplace:
 `.claude-plugin/marketplace.json` lists every plugin, and `.claude/settings.json`
 (`extraKnownMarketplaces` + `enabledPlugins`) auto-installs the set closed-net.
 

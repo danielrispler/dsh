@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Vendor offline-friendly Anthropic plugins into plugins/.
 # OPEN-NET ONLY — clones GitHub. Commit the result and push to the closed-net mirror.
-# Mirrors the skills/external/ vendoring convention (.git stripped + REFERENCE.md each).
+# Vendoring convention (.git stripped + REFERENCE.md each).
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 UPSTREAM="${UPSTREAM:-https://github.com/anthropics/claude-plugins-official.git}"
