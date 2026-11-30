@@ -2,6 +2,8 @@
 
     truce.py hook                          hook event JSON on stdin, hook JSON (or nothing) on stdout
     truce.py approve <a> <b> --lead <name> Bridge text on stdin; stores the Pair as bridged
+    truce.py propose <a> <b>               JSON: the proposed Lead and its reason (stored_lead: the Bridge's Lead, if any)
+    truce.py draft <a> <b> --lead <name>   JSON: the drafted Bridge text, its tokens and whether it is over the cap
     truce.py show <a> <b>                  the Pair's record as JSON, with its Bridge file path
     truce.py status                        JSON: pending Clashes, Stale Bridges, unavailable count, Bridge and Allow counts
     truce.py allow <a> <b>                 mark the Pair as needing no Bridge (prints nothing)
@@ -561,6 +563,85 @@ def start_detector(st, a, path_a, b, path_b):
         slot.close()
 
 
+# --- Drafting ------------------------------------------------------------------
+
+BRIDGE_CAP = 400  # tokens, counted as characters / 4
+
+# Prompt texts copied from docs/truce/prompts/ (docs don't ship with the plugin).
+LEAD_PROMPT = """Two SKILL.md files for an AI coding agent are below, written by different authors. When both are active in the same session they can contradict each other, and one of them must LEAD: where their instructions truly conflict, the Lead's instruction wins.
+
+Propose which skill should lead. Prefer the skill whose purpose defines the overall shape of the session (what the user is trying to get done), so the other skill's rules can be kept wherever they still fit inside it.
+
+Answer with ONLY one line of JSON, no prose, no code fence:
+{"lead":"<exactly one of: {A}, {B}>","reason":"<one line, max 25 words: why this skill should lead>"}
+
+===== SKILL: {A} =====
+{TA}
+
+===== SKILL: {B} =====
+{TB}
+"""
+
+
+def fill(template, values):
+    """Fill {KEY} placeholders in one pass, so skill text containing a placeholder is never re-expanded."""
+    return re.sub(r"\{(%s)\}" % "|".join(values), lambda m: str(values[m.group(1)]), template)
+
+
+BRIDGE_PROMPT = """You write a SKILL BRIDGE: a short note that will be injected into an AI coding agent's context when ALL of the skills below are active in the same session. The skills were written by different authors and may contradict each other.
+
+Your job:
+1. Find the real points where these skills' instructions conflict or pull in different directions (ordering, what to ask, what to produce, when to stop). Ignore areas where they don't interact.
+2. Resolve each conflict using the user's lead order below: earlier in the list wins where they truly conflict, but keep every rule of a lower-ranked skill that can still be followed.
+3. Include ONE short worked example (a generic scenario of your choosing) showing what output that satisfies all skills at once looks like.
+
+User's lead order (highest first): {LEAD}
+
+Hard limits: at most {CAP} tokens. Plain text/markdown. Start with the line "SKILL BRIDGE ({NAMES}):". Address the agent directly ("you"). Do not explain your reasoning or restate the skills; output only the bridge text.
+
+{SKILLS}
+"""
+
+SHORTEN_PROMPT = """Below is a SKILL BRIDGE: a short note injected into an AI coding agent's context when two skills are active together. It is {LENGTH} tokens long; the hard limit is {CAP} tokens (counted as characters / 4, so at most {CHARS} characters).
+
+Rewrite it to fit under the limit, with a safety margin: aim for about {TARGET} characters. Keep, in this order of priority:
+1. The first line exactly as it is.
+2. Which skill leads.
+3. Every conflict resolution: keep each one, cut only its wording.
+4. The one worked example: shorten it, never drop it.
+
+Cut repetition, restated skill rules, hedges and decoration. Do not add anything new. Output only the rewritten bridge text, nothing before or after it.
+
+===== BRIDGE =====
+{BRIDGE}
+"""
+
+
+def bridge_tokens(text):
+    """The spec's token count: characters / 4, rounded up."""
+    return -(-len(text) // 4)
+
+
+def bridge_prompt(lead, other, texts):
+    skills = "\n\n".join("===== SKILL: %s =====\n%s" % (n, texts[n]) for n in (lead, other))
+    return fill(BRIDGE_PROMPT, {"LEAD": "%s > %s" % (lead, other), "NAMES": "%s + %s" % (lead, other),
+                                "CAP": BRIDGE_CAP, "SKILLS": skills})
+
+
+def shorten_prompt(text):
+    chars = BRIDGE_CAP * 4
+    return fill(SHORTEN_PROMPT, {"BRIDGE": text, "CAP": BRIDGE_CAP, "CHARS": chars, "TARGET": chars * 85 // 100,
+                                 "LENGTH": bridge_tokens(text)})
+
+
+def lead_prompt(a, b, texts):
+    return fill(LEAD_PROMPT, {"A": a, "B": b, "TA": texts[a], "TB": texts[b]})
+
+
+def lead_schema(a, b):
+    return {"lead": lambda v: v in (a, b), "reason": lambda v: isinstance(v, str) and bool(clean_text(v).strip())}
+
+
 # --- Hooks -------------------------------------------------------------------
 
 
@@ -654,20 +735,104 @@ def cmd_hook(_args):
 # --- State commands ------------------------------------------------------------
 
 
+def resolve_pair(names):
+    """{name: SKILL.md path} for a Pair of two different skills available here; (None, error line) otherwise."""
+    cwd = os.getcwd()
+    resolved = {}
+    for n in names:
+        r = resolve_skill(n, cwd)
+        if not r:
+            return None, "truce: skill not found: %s" % n
+        resolved[r[0]] = r[1]
+    if len(resolved) != 2:
+        return None, "truce: a Pair needs two different skills"
+    return resolved, None
+
+
+def _pair_skill_texts(resolved):
+    """{name: SKILL.md text} for a resolved Pair."""
+    out = {}
+    for n, path in resolved.items():
+        with open(path, "rb") as f:
+            out[n] = f.read().decode(errors="replace")
+    return out
+
+
+def cmd_propose(args):
+    """Ask the Lead-proposal prompt which skill should lead. Stores nothing."""
+    if len(args) != 2:
+        print("usage: truce.py propose <a> <b>", file=sys.stderr)
+        return 2
+    resolved, error = resolve_pair(args)
+    if error:
+        print(error, file=sys.stderr)
+        return 1
+    a, b = sorted(resolved)
+    try:
+        ans = check_answer(run_claude(lead_prompt(a, b, _pair_skill_texts(resolved))), lead_schema(a, b))
+    except (ModelCallFailed, OSError) as e:
+        return _draft_failed("lead proposal %s+%s" % (a, b), e)
+    rec = store().get_record(a, b)
+    stored = rec.get("lead") if rec and rec.get("state") == "bridged" else None
+    json.dump({"skills": [a, b], "lead": ans["lead"], "reason": clean_text(ans["reason"]).strip(),
+               "stored_lead": stored}, sys.stdout, indent=2)
+    print()
+    return 0
+
+
+def cmd_draft(args):
+    """Draft the Bridge for a Pair with the given Lead; one shorten retry when over the cap. Stores nothing."""
+    if len(args) != 4 or args[2] != "--lead":
+        print("usage: truce.py draft <a> <b> --lead <name>", file=sys.stderr)
+        return 2
+    resolved, error = resolve_pair(args[:2])
+    if error:
+        print(error, file=sys.stderr)
+        return 1
+    a, b = sorted(resolved)
+    lead = args[3]
+    if lead not in (a, b):
+        print("truce: the Lead must be %s or %s" % (a, b), file=sys.stderr)
+        return 1
+    other = b if lead == a else a
+    try:
+        text = clean_text(run_claude(bridge_prompt(lead, other, _pair_skill_texts(resolved)))).strip()
+        if not text:
+            raise ModelCallFailed("the model returned no Bridge text")
+    except (ModelCallFailed, OSError) as e:
+        return _draft_failed("Bridge draft %s+%s" % (a, b), e)
+    shortened = False
+    if bridge_tokens(text) > BRIDGE_CAP:  # one retry, never a second
+        shortened = True
+        try:
+            text = clean_text(run_claude(shorten_prompt(text))).strip()
+            if not text:
+                raise ModelCallFailed("the model returned no Bridge text")
+        except (ModelCallFailed, OSError) as e:
+            return _draft_failed("Bridge shortening %s+%s" % (a, b), e)
+    tokens = bridge_tokens(text)
+    json.dump({"skills": [a, b], "lead": lead, "text": text, "tokens": tokens, "cap": BRIDGE_CAP,
+               "over_cap": tokens > BRIDGE_CAP, "shortened": shortened}, sys.stdout, indent=2)
+    print()
+    return 0
+
+
+def _draft_failed(what, error):
+    """A failed model call is shown to the user and logged, never guessed around."""
+    st = store()
+    with st.lock():
+        st.log_error("%s: %s" % (what, error))
+    print("truce: %s failed: %s" % (what, error), file=sys.stderr)
+    return 1
+
+
 def cmd_approve(args):
     if len(args) != 4 or args[2] != "--lead":
         print("usage: truce.py approve <a> <b> --lead <name>  (Bridge text on stdin)", file=sys.stderr)
         return 2
-    cwd = os.getcwd()
-    resolved = {}
-    for n in args[:2]:
-        r = resolve_skill(n, cwd)
-        if not r:
-            print("truce: skill not found: %s" % n, file=sys.stderr)
-            return 1
-        resolved[r[0]] = r[1]
-    if len(resolved) != 2:
-        print("truce: a Pair needs two different skills", file=sys.stderr)
+    resolved, error = resolve_pair(args[:2])
+    if error:
+        print(error, file=sys.stderr)
         return 1
     a, b = sorted(resolved)
     if args[3] not in (a, b):
@@ -794,7 +959,7 @@ def _detect(st, a, path_a, b, path_b):
     return 0
 
 
-COMMANDS = {"hook": cmd_hook, "approve": cmd_approve, "allow": cmd_allow, "show": cmd_show, "status": cmd_status, "detect": cmd_detect}
+COMMANDS = {"hook": cmd_hook, "approve": cmd_approve, "allow": cmd_allow, "show": cmd_show, "propose": cmd_propose, "draft": cmd_draft, "status": cmd_status, "detect": cmd_detect}
 
 
 def main(argv):
