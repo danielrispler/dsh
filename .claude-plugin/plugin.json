@@ -1,9 +1,9 @@
 {
   "name": "dsh",
   "skills": [
-    "./skills/internal/engineering/deep-session",
-    "./skills/internal/engineering/pr-audit",
-    "./skills/internal/engineering/smart-coverage",
+    "./skills/internal/engineering/dsh-explain-diff",
+    "./skills/internal/engineering/dsh-session-brief",
+    "./skills/internal/engineering/dsh-visual",
     "./skills/internal/productivity/hebrew-pr",
     "./skills/external/mattpocock-skills/skills/engineering/ask-matt",
     "./skills/external/mattpocock-skills/skills/engineering/diagnosing-bugs",

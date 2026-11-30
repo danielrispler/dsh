@@ -1,0 +1,47 @@
+{
+  "source_log": "a local Codex session log",
+  "start_utc": "2026-10-05T08:57:47.030Z",
+  "end_utc": "2026-10-05T09:02:46.510Z",
+  "total_seconds": 299.48,
+  "tool_call_intervals": [
+    {
+      "started_utc": "2026-10-05T08:57:57.685Z",
+      "ended_utc": "2026-10-05T08:57:57.829Z",
+      "elapsed_seconds": 0.144,
+      "input_characters": 558
+    },
+    {
+      "started_utc": "2026-10-05T08:58:10.748Z",
+      "ended_utc": "2026-10-05T08:58:12.639Z",
+      "elapsed_seconds": 1.891,
+      "input_characters": 582
+    },
+    {
+      "started_utc": "2026-10-05T09:01:00.094Z",
+      "ended_utc": "2026-10-05T09:01:22.085Z",
+      "elapsed_seconds": 21.991,
+      "input_characters": 19497
+    },
+    {
+      "started_utc": "2026-10-05T09:01:43.193Z",
+      "ended_utc": "2026-10-05T09:01:43.410Z",
+      "elapsed_seconds": 0.217,
+      "input_characters": 1373
+    },
+    {
+      "started_utc": "2026-10-05T09:01:56.815Z",
+      "ended_utc": "2026-10-05T09:02:01.568Z",
+      "elapsed_seconds": 4.753,
+      "input_characters": 1054
+    },
+    {
+      "started_utc": "2026-10-05T09:02:31.843Z",
+      "ended_utc": "2026-10-05T09:02:36.644Z",
+      "elapsed_seconds": 4.801,
+      "input_characters": 3201
+    }
+  ],
+  "tool_intervals_seconds": 33.797,
+  "outside_tool_intervals_seconds": 265.683,
+  "limitation": "Intervals include orchestration and service overhead; outside intervals combine reasoning, output generation, scheduling and network latency. They are not a model-only profiler."
+}

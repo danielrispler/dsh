@@ -1,0 +1,6 @@
+interface:
+  display_name: "Session Brief HTML"
+  short_description: "Guided HTML orientation for the start of a session"
+  default_prompt: "Use $dsh-session-brief to explain the known session context, mission, issue, goal, and missing information."
+policy:
+  allow_implicit_invocation: false

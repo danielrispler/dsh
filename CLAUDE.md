@@ -8,8 +8,12 @@ Bucket folders under `skills/internal/`:
 - `engineering/` — daily code work
 - `productivity/` — daily non-code workflow tools
 - `misc/` — kept around but rarely used
-- `in-progress/` — drafts not yet ready to ship
-- `deprecated/` — no longer used
+- `in-progress/` — drafts not yet ready to ship. Linked by `scripts/link-skills.sh` so they can be tried in real repos; a draft that would clash with a skill a repo already has takes a `-next` suffix until promotion.
+- `deprecated/` — no longer used; never linked
+
+Every new skill starts in `in-progress/` and moves to a bucket once it has worked in a real repo.
+
+A skill that needs per-repo settings reads them from `docs/agents/<name>.md` in the repo, and `setup-dsh` gains a section that writes that doc. Skill text names no specific repo, person or machine path: dsh is public.
 
 Every skill in `skills/internal/{engineering,productivity,misc}/` must have a reference in the top-level `README.md` and an entry in `.claude-plugin/plugin.json` (path form `skills/internal/<bucket>/<name>`). Skills in `in-progress/` and `deprecated/`, and everything under `external/`, must not appear in either.
 
