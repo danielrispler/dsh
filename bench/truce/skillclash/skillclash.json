@@ -50,9 +50,14 @@
    "prompt": "Use the {a} and {b} skills.\n\n{prompt}",
    "plugin_dir": "../../../plugins/truce",
    "env": {
-    "CI": "1",
+    "CI": "1"
+   },
+   "plugin_env": {
     "CLAUDE_PLUGIN_DATA": "{run_dir}/truce-data"
    },
+   "claude_args": [
+    "--include-hook-events"
+   ],
    "copy": {
     "truce-data": "data"
    },

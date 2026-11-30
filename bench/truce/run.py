@@ -11,7 +11,9 @@ A suite is plain data, paths relative to the suite file:
               "copy": {"data/seed.md": "bridge"}}]}
 "skills" installs case files as project-local skills, "copy" places case files in the
 run folder, and "{a}" in a prompt is the folder name of case file "a". plugin_dir, env,
-copy and claude_args (extra `claude` arguments) are optional. An arm is skipped for a case
+copy, plugin_env and claude_args (extra `claude` arguments) are optional. plugin_env runs a
+copy of the plugin whose hook commands set those variables ({run_dir} allowed), because Claude
+Code overrides CLAUDE_PLUGIN_DATA for --plugin-dir plugins. An arm is skipped for a case
 that lacks a file the arm's skills or copy name.
 
 Each (case, arm, repeat) runs once, in its own temp folder, and is saved as one
@@ -24,6 +26,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -78,6 +81,28 @@ def run_one(case, arm, repeat, model):
         shutil.rmtree(run_dir, ignore_errors=True)
 
 
+def plugin_copy(run_dir, arm):
+    """A copy of the plugin in the run folder whose hook commands set the arm's plugin_env.
+
+    Claude Code sets CLAUDE_PLUGIN_DATA itself for a --plugin-dir plugin (verified in the #26
+    smoke run: ~/.claude/plugins/data/<name>-inline), so an env var set on `claude` never
+    reaches the hooks; the hooks' own command line is the only place that can set it."""
+    dest = os.path.join(run_dir, "plugin")
+    shutil.copytree(arm["plugin_dir"], dest)
+    prefix = "env " + " ".join("%s=%s" % (k, shlex.quote(v.format(run_dir=run_dir)))
+                               for k, v in arm["plugin_env"].items()) + " "
+    path = os.path.join(dest, "hooks", "hooks.json")
+    with open(path) as f:
+        config = json.load(f)
+    for matchers in config["hooks"].values():
+        for matcher in matchers:
+            for hook in matcher["hooks"]:
+                hook["command"] = prefix + hook["command"]
+    with open(path, "w") as f:
+        json.dump(config, f)
+    return dest
+
+
 def run_in(run_dir, case, arm, repeat, model):
     skills_dir = os.path.join(run_dir, ".claude", "skills")
     os.makedirs(skills_dir)
@@ -96,7 +121,7 @@ def run_in(run_dir, case, arm, repeat, model):
         cmd += ["--model", model]
     cmd += arm.get("claude_args", [])
     if arm.get("plugin_dir"):
-        cmd += ["--plugin-dir", arm["plugin_dir"]]
+        cmd += ["--plugin-dir", plugin_copy(run_dir, arm) if arm.get("plugin_env") else arm["plugin_dir"]]
     env = dict(os.environ)
     env.pop("CLAUDECODE", None)
     env.update({k: v.format(run_dir=run_dir) for k, v in arm.get("env", {}).items()})

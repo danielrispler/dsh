@@ -49,7 +49,8 @@ class SuiteTest(unittest.TestCase):
         bridge, pair = arms["bridge"], arms["pair"]
         self.assertEqual(bridge["prompt"], pair["prompt"])  # same wording as the unaided Pair
         self.assertEqual(bridge["env"]["CI"], "1")
-        self.assertEqual(bridge["env"]["CLAUDE_PLUGIN_DATA"], "{run_dir}/truce-data")
+        self.assertEqual(bridge["plugin_env"], {"CLAUDE_PLUGIN_DATA": "{run_dir}/truce-data"})
+        self.assertIn("--include-hook-events", bridge["claude_args"])  # the checkpoint shows the injection
         self.assertEqual(bridge["copy"], {"truce-data": "data"})
         self.assertTrue(os.path.isfile(os.path.join(DATA, bridge["plugin_dir"], ".claude-plugin", "plugin.json")))
         for case in suite["cases"]:
