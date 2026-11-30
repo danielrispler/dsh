@@ -1,0 +1,17 @@
+{
+  "description": "truce: track skill loads and inject approved Bridges",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Skill",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/core/truce.py\" hook",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
