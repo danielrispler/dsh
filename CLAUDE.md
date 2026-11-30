@@ -8,7 +8,7 @@ Skills live under `skills/`, grouped into bucket folders:
 
 Every new skill starts in `in-progress/` and moves to a bucket once it has worked in a real repo.
 
-Work moves from `$grilling` to `$to-spec`, `$to-tickets`, then implementation. Specs are local Markdown (`docs/<feature>/SPEC.md`); tickets are GitHub issues. To read, write, claim or implement them, read `docs/agents/issue-tracker.md`; status labels are in `docs/agents/triage-labels.md`. When drafting tickets or spawning implementers, use `$ticket-routing`. Planning runs at effort `high`, `/implement-spec`'s orchestration at `medium`; the user sets them with `--effort` or `/effort`, since a session cannot change its own effort.
+Work moves from `$grilling` to `$to-spec`, `$to-tickets`, then implementation. Specs and tickets are GitHub issues: one spec issue per feature, its tickets as sub-issues (the maintainer's chosen workflow; no spec or ticket files in the repo). To read, write, claim or implement them, read `docs/agents/issue-tracker.md`; status labels are in `docs/agents/triage-labels.md`. When drafting tickets or spawning implementers, use `$ticket-routing`. Planning runs at effort `high`, `/implement-spec`'s orchestration at `medium`; the user sets them with `--effort` or `/effort`, since a session cannot change its own effort.
 
 A skill that needs per-repo settings reads them from `docs/agents/<name>.md` in the repo, and `setup-dsh` gains a section that writes that doc. Skill text names no specific repo, person or machine path: dsh is public.
 

@@ -7,7 +7,7 @@ Used verbatim in the 30-pair dry run (2026-11-30, Claude Code 2.1.326, default m
 - Prompt sent on stdin. `{A}`/`{B}` are skill names; `{TA}`/`{TB}` are the full `SKILL.md` contents (frontmatter included, supporting files excluded).
 - Flags: `claude -p --setting-sources project,local --disable-slash-commands --tools "" --no-session-persistence`
 - Working directory: an empty temp directory. `CLAUDECODE` removed from the environment (nested `claude` calls need this). In v1, `TRUCE_INTERNAL=1` is also set so truce's hooks exit at once.
-- Output: the spike took the first `{...}` span of stdout. v1 decodes the JSON object starting at the first `{` with a real JSON decoder and validates `verdict` and `confidence` (see the spec's Detector section).
+- Output: the spike took the first `{...}` span of stdout. v1 decodes the JSON object starting at the first `{` with a real JSON decoder and validates `verdict` and `confidence` (see the Detector section of the [spec issue](https://github.com/danielrispler/dsh/issues/32)).
 
 ## Prompt
 
