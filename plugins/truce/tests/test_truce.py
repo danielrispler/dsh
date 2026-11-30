@@ -55,6 +55,8 @@ class Fixture:
 
     def cleanup(self):
         """Wait for Detectors still running on this fixture (their argv names its skill paths), then delete it."""
+        if not self.tmp.exists():
+            return  # already cleaned up
         self.release()
         self.wait(lambda: subprocess.run(["pgrep", "-f", str(self.tmp)], capture_output=True).returncode != 0,
                   "Detectors to exit", timeout=30)
