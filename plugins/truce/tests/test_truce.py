@@ -153,8 +153,8 @@ class Fixture:
             raise AssertionError("hook failed: %s" % p.stderr)
         if not p.stdout.strip():
             return None
-        out = json.loads(p.stdout)
-        return out["hookSpecificOutput"]["additionalContext"]
+        out = json.loads(p.stdout).get("hookSpecificOutput")
+        return out["additionalContext"] if out else None
 
     def load_nudge(self, skill, session="sess-1", agent=None, **extra_env):
         """Feed a Skill load; return the systemMessage the hook printed, or None."""
