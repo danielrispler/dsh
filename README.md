@@ -20,6 +20,9 @@ _Skills for daily code work._
 | [dsh-explain-diff](skills/internal/engineering/dsh-explain-diff/SKILL.md) | Readable visual HTML explainer for a diff, branch, PR or ticket, with core reading and open-ended checks. |
 | [dsh-session-brief](skills/internal/engineering/dsh-session-brief/SKILL.md) | HTML orientation brief for the start of a session: current state, goal and missing context. |
 | [dsh-visual](skills/internal/engineering/dsh-visual/SKILL.md) | Shared workflow and tools for the dsh explainers: build with verified source references, check rendering. |
+| [release](skills/internal/engineering/release/SKILL.md) | Prepare the repo's next release as a Release PR, by the repo's `docs/agents/release.md`. |
+| [setup-dsh](skills/internal/engineering/setup-dsh/SKILL.md) | Configure a repo for the dsh skills that need per-repo settings (`docs/agents/*.md`). |
+| [ship](skills/internal/engineering/ship/SKILL.md) | Merge a PR by the repo's `docs/agents/ship.md`. |
 
 ### Productivity
 
@@ -125,7 +128,7 @@ skill-name/
 
 Buckets: `engineering`, `productivity`, `misc`, plus `in-progress` (linked drafts) and `deprecated`.
 
-Skills that need per-repo settings (`ship-next`, `release-next`, the explainer output folder) read them from `docs/agents/*.md`; run `/setup-dsh` once in each repo to write them. `dsh-explain-diff` and `dsh-session-brief` use the third-party [`visual-explainer`](https://github.com/nicobailon/visual-explainer) skill: install it with the `skills` CLI. See [CLAUDE.md](CLAUDE.md) for the
+Skills that need per-repo settings (`ship`, `release`, the explainer output folder) read them from `docs/agents/*.md`; run `/setup-dsh` once in each repo to write them. `dsh-explain-diff` and `dsh-session-brief` use the third-party [`visual-explainer`](https://github.com/nicobailon/visual-explainer) skill: install it with the `skills` CLI. See [CLAUDE.md](CLAUDE.md) for the
 registration rules (`README.md` + `plugin.json` + bucket `README.md`).
 
 ## Closed network

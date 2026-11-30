@@ -10,8 +10,8 @@ Write the per-repo docs the dsh skills read, under `docs/agents/`. This is a pro
 
 | Doc | Read by | Without it |
 |-----|---------|-----------|
-| `docs/agents/ship.md` | `ship-next` | the skill stops and asks for this setup |
-| `docs/agents/release.md` | `release-next` | the skill stops and asks for this setup |
+| `docs/agents/ship.md` | `ship` | the skill stops and asks for this setup |
+| `docs/agents/release.md` | `release` | the skill stops and asks for this setup |
 | `docs/agents/explanations.md` | `dsh-explain-diff`, `dsh-session-brief` | pages go to `~/code-explanations/<project>/` |
 
 ## 1. Explore
