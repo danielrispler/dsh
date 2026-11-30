@@ -941,6 +941,50 @@ class VerdictEditTest(unittest.TestCase):
         self.assertNotIn("hookSpecificOutput", out)
 
 
+class CompactTest(unittest.TestCase):
+    def setUp(self):
+        self.f = Fixture()
+        self.addCleanup(self.f.cleanup)
+
+    def compact(self, session="sess-1"):
+        """The SessionStart payload Claude Code sends after /compact (docs/truce/hook-payloads.md)."""
+        return self.f.hook({"hook_event_name": "SessionStart", "source": "compact", "session_id": session})
+
+    def test_compaction_injects_again_a_bridge_already_injected_this_session(self):
+        self.f.personal_skill("alpha")
+        self.f.personal_skill("beta")
+        self.f.approve("alpha", "beta", "alpha", "Alpha leads.\n")
+        self.f.load("alpha")
+        self.assertIn("Alpha leads.", self.f.load("beta"))
+
+        ctx = self.compact()
+        self.assertIsNotNone(ctx)
+        self.assertIn("Alpha leads.", ctx)
+
+    def test_compaction_injects_fresh_bridges_only_and_emits_no_nudge(self):
+        for name in ("alpha", "beta", "gamma"):
+            self.f.personal_skill(name)
+        self.f.approve("alpha", "beta", "alpha", "Alpha-beta bridge.\n")
+        self.f.approve("alpha", "gamma", "alpha", "Alpha-gamma bridge.\n")
+        self.assertEqual(self.f.run(["allow", "beta", "gamma"]).returncode, 0)
+        for name in ("alpha", "beta", "gamma"):
+            self.f.load(name)
+        self.f.personal_skill("beta", "---\nname: beta\n---\nEdited rules.\n")
+
+        p = self.f.run(["hook"], json.dumps({"hook_event_name": "SessionStart", "source": "compact",
+                                             "session_id": "sess-1", "cwd": str(self.f.cwd)}))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        out = json.loads(p.stdout) if p.stdout.strip() else {}
+        self.assertIsNotNone(out.get("hookSpecificOutput"))
+        self.assertEqual(out["hookSpecificOutput"]["additionalContext"], "Alpha-gamma bridge.")
+        self.assertNotIn("systemMessage", out)
+
+    def test_hooks_json_registers_session_start_on_compact(self):
+        hooks = json.loads((CORE.parents[1] / "hooks" / "hooks.json").read_text())["hooks"]
+        self.assertIn("SessionStart", hooks)
+        self.assertEqual([e["matcher"] for e in hooks["SessionStart"]], ["compact"])
+
+
 class StateCommandsTest(unittest.TestCase):
     """`status` and `allow`: the state commands behind `/truce` and `/truce allow`."""
 
