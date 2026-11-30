@@ -21,10 +21,13 @@ Each bucket folder has a `README.md` that lists every skill in the bucket with a
 ## Plugins (marketplace)
 
 `plugins/` is a separate top-level tree of full Claude Code **plugins** (commands + agents +
-hooks + skills), vendored from `anthropics/claude-plugins-official` with `.git` stripped and a
-`REFERENCE.md` each. `dsh` is itself the marketplace:
-`.claude-plugin/marketplace.json` lists every plugin, and `.claude/settings.json`
-(`extraKnownMarketplaces` + `enabledPlugins`) auto-installs the set closed-net.
+hooks + skills). Most are vendored from `anthropics/claude-plugins-official` with `.git` stripped
+and a `REFERENCE.md` each; first-party plugins written here need no `REFERENCE.md`. `dsh` is itself
+the marketplace: `.claude-plugin/marketplace.json` lists every plugin, and `.claude/settings.json`
+(`extraKnownMarketplaces` + `enabledPlugins`) auto-installs the set closed-net. The opt-out is the
+`OPT_OUT` list in `scripts/gen-marketplace.sh`: an opted-out plugin is listed in the marketplace but
+left out of `enabledPlugins`, so it is not auto-installed. Names on the list without a `plugins/`
+folder are skipped.
 
 This is a distinct lane from skills — `grab-skills`, `link-skills`, `plugin.json`, and the
 skill tables in `README.md` do **not** cover `plugins/`.

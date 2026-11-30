@@ -25,7 +25,7 @@ The `.claude-plugin/plugin.json` file that lists all public skill paths. Used by
 _Avoid_: manifest, config file
 
 **Plugin**:
-A full Claude Code bundle (commands + agents + hooks + skills) under `plugins/<name>/`, vendored from `anthropics/claude-plugins-official`. Larger unit than a skill; a separate lane not scanned by `grab-skills`/`link-skills`.
+A full Claude Code bundle (commands + agents + hooks + skills) under `plugins/<name>/`, either vendored from `anthropics/claude-plugins-official` or a first-party plugin written in dsh. Larger unit than a skill; a separate lane not scanned by `grab-skills`/`link-skills`. A first-party plugin on the `OPT_OUT` list in `scripts/gen-marketplace.sh` is listed in the marketplace but not auto-enabled.
 _Avoid_: skill, extension
 
 **marketplace.json**:
