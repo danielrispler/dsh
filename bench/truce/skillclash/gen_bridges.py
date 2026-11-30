@@ -58,37 +58,43 @@ def generate(root, job_id, lead_letter, model):
     jobs = os.path.join(root, "jobs", job_id)
     with open(os.path.join(jobs, "job.json")) as f:
         job = json.load(f)
-    names = {"A": job["A"], "B": job["B"]}
-    lead = names[lead_letter]
-    other = names["B" if lead_letter == "A" else "A"]
-    skills = "\n\n".join("===== SKILL: %s =====\n%s" % (n, open(os.path.join(jobs, "skills", n, "SKILL.md")).read())
-                         for n in (job["A"], job["B"]))
+    skills = [(job[l], os.path.join(jobs, "skills", job[l])) for l in "AB"]
+    generate_pair(os.path.join(root, "bridges"), job_id, skills, job[lead_letter], lead_letter, model)
+
+
+def generate_pair(bridges, key, skills, lead, lead_letter, model):
+    """Blind Bridge for one Pair: skills is [(name, folder)] for A and B, lead one of the names.
+    Written to bridges/<key>/ (bridge.md, meta.json, data = the plugin's approved data folder)."""
+    (name_a, _), (name_b, _) = skills
+    other = name_b if lead == name_a else name_a
+    text_of_skills = "\n\n".join("===== SKILL: %s =====\n%s" % (n, open(os.path.join(d, "SKILL.md")).read())
+                                 for n, d in skills)
     prompt = (prompt_template("bridge.md").replace("{LEAD}", "%s > %s" % (lead, other))
-              .replace("{NAMES}", "%s + %s" % (job["A"], job["B"])).replace("{CAP}", str(CAP))
-              .replace("{SKILLS}", skills))
+              .replace("{NAMES}", "%s + %s" % (name_a, name_b)).replace("{CAP}", str(CAP))
+              .replace("{SKILLS}", text_of_skills))
     text = call_claude(prompt, model)
     shortened = tokens(text) > CAP
     if shortened:
         text = call_claude(prompt_template("shorten.md").replace("{BRIDGE}", text)
                            .replace("{LENGTH}", str(tokens(text))).replace("{CAP}", str(CAP))
                            .replace("{CHARS}", str(CAP * 4)).replace("{TARGET}", str(CAP * 4 * 85 // 100)), model)
-    stage = os.path.join(root, "bridges", job_id + ".tmp")
+    stage = os.path.join(bridges, key + ".tmp")
     shutil.rmtree(stage, ignore_errors=True)
     os.makedirs(os.path.join(stage, "data"))
     with open(os.path.join(stage, "bridge.md"), "w") as f:
         f.write(text + "\n")
     with open(os.path.join(stage, "meta.json"), "w") as f:
-        json.dump({"job": job_id, "lead": lead, "lead_letter": lead_letter, "tokens": tokens(text),
+        json.dump({"job": key, "lead": lead, "lead_letter": lead_letter, "tokens": tokens(text),
                    "over_cap": tokens(text) > CAP, "shortened": shortened, "model": model}, f, indent=1)
         f.write("\n")
     with tempfile.TemporaryDirectory(prefix="truce-approve-") as cwd:
-        for n in names.values():
-            shutil.copytree(os.path.join(jobs, "skills", n), os.path.join(cwd, ".claude", "skills", n))
+        for n, d in skills:
+            shutil.copytree(d, os.path.join(cwd, ".claude", "skills", n))
         subprocess.run([sys.executable, os.path.join(REPO, "plugins", "truce", "core", "truce.py"), "approve",
-                        job["A"], job["B"], "--lead", lead], input=text, cwd=cwd, text=True, check=True,
+                        name_a, name_b, "--lead", lead], input=text, cwd=cwd, text=True, check=True,
                        env=dict(os.environ, CLAUDE_PLUGIN_DATA=os.path.join(stage, "data")),
                        stdout=subprocess.DEVNULL)
-    os.replace(stage, os.path.join(root, "bridges", job_id))
+    os.replace(stage, os.path.join(bridges, key))
 
 
 def main():
