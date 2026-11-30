@@ -156,6 +156,13 @@ class Fixture:
         out = json.loads(p.stdout)
         return out["hookSpecificOutput"]["additionalContext"]
 
+    def load_nudge(self, skill, session="sess-1", agent=None, **extra_env):
+        """Feed a Skill load; return the systemMessage the hook printed, or None."""
+        p = self.run(["hook"], self.load_event(skill, session, agent), **extra_env)
+        if p.returncode != 0:
+            raise AssertionError("hook failed: %s" % p.stderr)
+        return json.loads(p.stdout).get("systemMessage") if p.stdout.strip() else None
+
     def hook(self, event, **extra_env):
         """Feed any hook event; return the injected context, or None if the hook printed nothing."""
         base = {"session_id": "sess-1", "transcript_path": "/tmp/t.jsonl", "cwd": str(self.cwd)}
@@ -799,6 +806,53 @@ class DetectorTest(unittest.TestCase):
             rec = self.f.wait(lambda: (self.f.show(a, b) or {}).get("state") != "unseen" and self.f.show(a, b),
                               "a Verdict for %s+%s" % (a, b))
             self.assertEqual((rec["state"], rec["verdict"], rec["confidence"]), (state, verdict, confidence))
+
+
+class NudgeTest(unittest.TestCase):
+    def setUp(self):
+        self.f = Fixture()
+        self.addCleanup(self.f.cleanup)
+        self.f.personal_skill("alpha")
+        self.f.personal_skill("beta")
+
+    def settle_clash(self):
+        self.f.answer("CLASH", 0.9, "alpha asks first, beta builds first")
+        self.f.load("alpha", session="detect")
+        self.f.load("beta", session="detect")
+        self.f.wait_state("alpha", "beta", "clash")
+
+    def test_clash_nudges_once_per_session_and_again_in_a_new_session(self):
+        self.settle_clash()
+        self.assertIsNone(self.f.load_nudge("alpha", session="s1"))
+        msg = self.f.load_nudge("beta", session="s1")
+        self.assertIn("alpha", msg)
+        self.assertIn("beta", msg)
+        self.assertIsNone(self.f.load_nudge("alpha", session="s1"))
+        self.assertIsNone(self.f.load_nudge("beta", session="s1"))
+
+        self.f.load_nudge("alpha", session="s2")
+        self.assertIsNotNone(self.f.load_nudge("beta", session="s2"))
+
+    def test_verdict_stored_after_the_triggering_load_nudges_at_the_next_load(self):
+        self.f.answer("CLASH", 0.9)
+        self.f.load("alpha", session="s1")
+        self.f.load("beta", session="s1")
+        self.f.wait_state("alpha", "beta", "clash")
+        self.f.personal_skill("gamma")
+        self.assertIsNotNone(self.f.load_nudge("gamma", session="s1"))
+
+    def test_no_nudge_under_ci_or_in_a_subagent_while_a_bridge_still_injects(self):
+        self.settle_clash()
+        self.f.load("alpha", session="s1", CI="true")
+        self.assertIsNone(self.f.load_nudge("beta", session="s1", CI="true"))
+        self.f.load("alpha", session="s2", agent="ag1")
+        self.assertIsNone(self.f.load_nudge("beta", session="s2", agent="ag1"))
+
+        self.f.approve("alpha", "beta", "alpha", "Alpha leads.\n")
+        self.f.load("alpha", session="s3", CI="true")
+        self.assertIn("Alpha leads.", self.f.load("beta", session="s3", CI="true"))
+        self.f.load("alpha", session="s4", agent="ag1")
+        self.assertIn("Alpha leads.", self.f.load("beta", session="s4", agent="ag1"))
 
 
 if __name__ == "__main__":
