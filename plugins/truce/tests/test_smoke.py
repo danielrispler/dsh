@@ -47,7 +47,7 @@ class SmokeTest(unittest.TestCase):
         hooks = json.loads(hooks_file.read_text())
         for entry in hooks["hooks"]["PreToolUse"]:
             for h in entry["hooks"]:
-                h["command"] = "CLAUDE_PLUGIN_DATA='%s' %s" % (data, h["command"])
+                h["command"] = "export CLAUDE_PLUGIN_DATA='%s'; %s" % (data, h["command"])
         hooks_file.write_text(json.dumps(hooks))
 
         del env["CLAUDE_PLUGIN_DATA"]
