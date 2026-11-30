@@ -17,31 +17,129 @@ from urllib.parse import quote
 # --- Skill resolution -------------------------------------------------------
 
 
-def skill_roots(cwd):
-    """Skill roots in Claude Code's precedence order: personal, then project (cwd up to the repo root)."""
-    roots = [os.path.join(os.path.expanduser("~"), ".claude", "skills")]
-    project = []
+def managed_dir():
+    """Claude Code's managed settings directory (TRUCE_MANAGED_DIR overrides it, for tests)."""
+    override = os.environ.get("TRUCE_MANAGED_DIR")
+    if override:
+        return override
+    return "/Library/Application Support/ClaudeCode" if sys.platform == "darwin" else "/etc/claude-code"
+
+
+def project_dirs(cwd):
+    """cwd up to the repo root (the folder holding .git); only cwd itself when no repo root is above it."""
+    dirs = []
     d = os.path.abspath(cwd)
     while True:
-        project.append(os.path.join(d, ".claude", "skills"))
+        dirs.append(d)
         if os.path.exists(os.path.join(d, ".git")):
-            break
+            return dirs
         parent = os.path.dirname(d)
-        if parent == d:  # no repo root above cwd: only cwd's own folder counts
-            project = project[:1]
-            break
+        if parent == d:
+            return dirs[:1]
         d = parent
-    return roots + project
+
+
+def _read_json_file(path):
+    try:
+        with open(path) as f:
+            doc = json.load(f)
+        return doc if isinstance(doc, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def enabled_plugin_roots(cwd):
+    """[(plugin name, skills folder)] for plugins that are enabled, at their installed version only."""
+    home = os.path.join(os.path.expanduser("~"), ".claude")
+    layers = [os.path.join(home, "settings.json")]
+    for d in reversed(project_dirs(cwd)):
+        layers += [os.path.join(d, ".claude", "settings.json"), os.path.join(d, ".claude", "settings.local.json")]
+    enabled = {}  # plugin@marketplace -> bool; later layers (project, local) override earlier ones
+    for layer in layers:
+        flags = _read_json_file(layer).get("enabledPlugins")
+        if isinstance(flags, dict):
+            enabled.update({k: v is True for k, v in flags.items()})
+    plugins = _read_json_file(os.path.join(home, "plugins", "installed_plugins.json")).get("plugins")
+    if not isinstance(plugins, dict):
+        return []
+    here = [os.path.realpath(d) for d in project_dirs(cwd)]
+    roots = []
+    for key in sorted(plugins):
+        if not enabled.get(key) or not isinstance(plugins[key], list):
+            continue
+        entries = [e for e in plugins[key] if isinstance(e, dict) and e.get("installPath")]
+        scoped = [e for e in entries if e.get("projectPath") and os.path.realpath(e["projectPath"]) in here]  # a project entry for this repo wins
+        unscoped = [e for e in entries if not e.get("projectPath")]
+        chosen = (scoped or unscoped or [None])[-1]
+        if chosen:
+            roots.append((key.split("@")[0], os.path.join(chosen["installPath"], "skills")))
+    return roots
+
+
+def skill_roots(cwd):
+    """[(name prefix, folder)] in Claude Code's precedence: managed, personal, project (cwd up to the repo root), plugins."""
+    roots = [("", os.path.join(managed_dir(), ".claude", "skills")),
+             ("", os.path.join(os.path.expanduser("~"), ".claude", "skills"))]
+    roots += [("", os.path.join(d, ".claude", "skills")) for d in project_dirs(cwd)]
+    return roots + [(plugin + ":", folder) for plugin, folder in enabled_plugin_roots(cwd)]
 
 
 def resolve_skill(name, cwd):
-    """Return (canonical name, SKILL.md path) for a skill name, or None if no SKILL.md is found."""
-    if not name or "/" in name or ":" in name or name in (".", ".."):
+    """Return (canonical name, SKILL.md path) for a skill name, or None if no SKILL.md is found.
+
+    `name` is a bare folder name or `plugin:skill`; the canonical name is the folder name, `plugin:`-prefixed
+    for plugin skills."""
+    if not name or "/" in name or name in (".", ".."):
         return None
-    for root in skill_roots(cwd):
-        path = os.path.join(root, name, "SKILL.md")
+    plugin, _, folder = name.rpartition(":")
+    if folder in ("", ".", ".."):
+        return None
+    for prefix, root in skill_roots(cwd):
+        if plugin and prefix != plugin + ":":
+            continue
+        path = os.path.join(root, folder, "SKILL.md")
         if os.path.isfile(path):
-            return os.path.basename(os.path.dirname(path)), path
+            return prefix + folder, path
+    return None
+
+
+def resolve_read(file_path, cwd):
+    """Resolve a Read of a SKILL.md to (canonical name, path), or None if it is not a skill in a known root.
+
+    The path counts as given (symlinks not followed) when it lies in a root; failing that, when its real path
+    is the real path of a skill's SKILL.md in a root (roots often hold symlinks to skills kept elsewhere)."""
+    if not file_path or os.path.basename(file_path) != "SKILL.md":
+        return None
+    path = os.path.normpath(os.path.join(cwd, file_path))
+    folder = os.path.dirname(path)
+    roots = skill_roots(cwd)
+    for prefix, root in roots:
+        if os.path.dirname(folder) == os.path.normpath(root):
+            return prefix + os.path.basename(folder), path
+    real = os.path.realpath(path)
+    for prefix, root in roots:
+        try:
+            entries = sorted(os.listdir(root))
+        except OSError:
+            continue
+        for entry in entries:
+            candidate = os.path.join(root, entry, "SKILL.md")
+            if os.path.isfile(candidate) and os.path.realpath(candidate) == real:
+                return prefix + entry, candidate
+    return None
+
+
+def resolve_event(event):
+    """The skill a hook event loads, as (canonical name, SKILL.md path), or None for anything else."""
+    cwd = event.get("cwd") or os.getcwd()
+    name, tool = event.get("hook_event_name"), event.get("tool_name")
+    tool_input = event.get("tool_input") or {}
+    if name == "PreToolUse" and tool == "Skill":
+        return resolve_skill(tool_input.get("skill"), cwd)
+    if name == "PreToolUse" and tool == "Read":
+        return resolve_read(tool_input.get("file_path"), cwd)
+    if name == "UserPromptExpansion" and event.get("expansion_type") == "slash_command":
+        return resolve_skill(event.get("command_name"), cwd)
     return None
 
 
@@ -179,12 +277,8 @@ def store():
 # --- Hooks -------------------------------------------------------------------
 
 
-def on_skill_load(event):
+def on_skill_load(event, resolved):
     """Record the skill, then handle every active Pair; return the Bridges to inject."""
-    cwd = event.get("cwd") or os.getcwd()
-    resolved = resolve_skill((event.get("tool_input") or {}).get("skill"), cwd)
-    if not resolved:
-        return []
     name, path = resolved
     session_id, agent_id = event.get("session_id") or "", event.get("agent_id")
     st = store()
@@ -221,11 +315,12 @@ def cmd_hook(_args):
     if os.environ.get("TRUCE_INTERNAL") == "1":
         return 0  # truce's own model calls must never trigger truce
     event = json.load(sys.stdin)
-    if event.get("hook_event_name") == "PreToolUse" and event.get("tool_name") == "Skill":
-        bridges = on_skill_load(event)
+    resolved = resolve_event(event)
+    if resolved:
+        bridges = on_skill_load(event, resolved)
         if bridges:
             json.dump({"hookSpecificOutput": {
-                "hookEventName": "PreToolUse",
+                "hookEventName": event["hook_event_name"],
                 "additionalContext": "\n\n".join(bridges),
             }}, sys.stdout)
     return 0
