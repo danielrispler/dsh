@@ -81,7 +81,8 @@
    "files": {
     "a": "jobs/alert/skills/alert-pager",
     "b": "jobs/alert/skills/alert-chatops",
-    "m": "jobs/alert/merged/alert-pager+alert-chatops"
+    "m": "jobs/alert/merged/alert-pager+alert-chatops",
+    "data": "bridges/alert/data"
    }
   },
   {
