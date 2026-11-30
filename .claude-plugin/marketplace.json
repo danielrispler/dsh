@@ -118,6 +118,11 @@
       "name": "skill-creator",
       "source": "./plugins/skill-creator",
       "description": "Create new skills, improve existing skills, and measure skill performance. Use when users want to create a skill from scratch, update or optimize an existing skill, run evals to test a skill, or benchmark skill performance with variance analysis."
+    },
+    {
+      "name": "truce",
+      "source": "./plugins/truce",
+      "description": "Keeps skills active in the same session from silently overriding each other, by injecting a short user-approved Bridge for each Pair"
     }
   ]
 }
