@@ -20,9 +20,33 @@ Captured live on Claude Code 2.1.326 (macOS, headless `claude -p`) during the tr
 
 For a `context: fork` skill, `tool_response` adds `"status": "forked", "agentId": "…", "result": "…"`.
 
-`PreToolUse` for `Read` (used for `SKILL.md` reads) was not captured; it is a slice 1 open check.
+### Plugin skill (slice 1 probes)
+
+Probe plugin `probeplug` (skills `truce`, `other`; agent `pagent`) loaded with `claude -p ... --plugin-dir <tmp>/plug` on 2.1.326, hooks logged to a file. Plugin skills use the `plugin:` prefix; `tool_input.skill` carries whatever name Claude passed to the tool, and `commandName` echoes it:
+
+```json
+{"hook_event_name": "PreToolUse", "tool_name": "Skill", "tool_input": {"skill": "probeplug:truce"}, "tool_use_id": "toolu_…"}
+{"hook_event_name": "PreToolUse", "tool_name": "Skill", "tool_input": {"skill": "truce"}, "tool_use_id": "toolu_…"}
+{"hook_event_name": "PostToolUse", "tool_name": "Skill", "tool_input": {"skill": "truce"}, "tool_response": {"success": true, "commandName": "truce"}}
+```
+
+## Skill read as a file
+
+`PreToolUse` and `PostToolUse` for `Read` of a `SKILL.md` carry no skill marker, only the path (`PostToolUse` also has `tool_response`):
+
+```json
+{"hook_event_name": "PreToolUse", "tool_name": "Read", "tool_input": {"file_path": "/abs/path/plug/skills/other/SKILL.md"},
+ "tool_use_id": "toolu_…", "prompt_id": "…", "permission_mode": "auto", "effort": {"level": "medium"}}
+```
 
 ## Skill typed by the user
+
+For a plugin skill, a typed bare `/truce` and a typed `/probeplug:truce` both ran the skill, and both fired `UserPromptExpansion` with the prefixed name and `"prompt": "/probeplug:truce"` (the bare input was not echoed):
+
+```json
+{"hook_event_name": "UserPromptExpansion", "prompt": "/probeplug:truce", "expansion_type": "slash_command",
+ "command_name": "probeplug:truce", "command_args": "", "command_source": "plugin"}
+```
 
 `/probe-skill` fires `UserPromptSubmit` and then `UserPromptExpansion`. The Skill hooks do **not** fire:
 
@@ -46,7 +70,14 @@ Tool events inside a subagent add `agent_type` and `agent_id`:
  "agent_type": "general-purpose", "agent_id": "a1294…"}
 ```
 
-Whether subagent events carry the parent's `session_id` was not checked.
+A plugin agent shows `agent_type` as `plugin:agent`, and the `Agent` tool call carries `subagent_type` the same way:
+
+```json
+{"hook_event_name": "SubagentStart", "agent_type": "probeplug:pagent", "agent_id": "a7255…"}
+{"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_input": {"description": "Run probe agent", "prompt": "…", "subagent_type": "probeplug:pagent", "run_in_background": false}}
+```
+
+Tool events inside a subagent, `SubagentStart` and the parent's `Agent` call all carried the same `session_id` as the parent.
 
 ## Compaction
 
@@ -111,3 +142,14 @@ Measured live on Claude Code 2.1.326 (macOS, headless `claude -p --model haiku`,
 ```
 
 The value is a list-price equivalent (`"costBasis": "list"`), not money charged, which is what the benchmark's $75-equivalent ceiling needs. It is a top-level field of the `result` event.
+
+## Slice 1 answers (issue #10)
+
+Each answer is verified (command used) or unverified (source). Probes ran `claude -p "<prompt>" --plugin-dir <tmp>/plug` from a temp cwd, with a hook script appending stdin to a log file.
+
+1. **Bare `/truce` for a plugin skill: verified.** `claude -p "/truce" --plugin-dir <tmp>/plug` ran the skill (output `TRUCEBODY`), as did `/probeplug:truce`. A bare name works while no other skill claims it; behaviour on a name clash was not tested.
+2. **Plugin prefix in hooks: verified.** `UserPromptExpansion.command_name` is `probeplug:truce` even for a typed bare `/truce`. `tool_input.skill` is exactly what Claude sent to the Skill tool: `probeplug:truce` when asked for that, `truce` when asked for the bare name (the call still succeeded, `commandName` echoed `truce`). A consumer must accept both forms and resolve to the `SKILL.md`.
+3. **Installed plugin version: verified by reading, not by a probe.** `~/.claude/plugins/installed_plugins.json` (`version: 2`) maps `plugin@marketplace` to a list of entries `{scope, installPath, version, installedAt, lastUpdated, gitCommitSha}`; project-scope entries add `projectPath`. `installPath` is the folder with `skills/` and `agents/` (e.g. `~/.claude/plugins/cache/<marketplace>/<plugin>/<version>`). Old versions stay in `cache/` (one plugin had 13 version folders, only one named by `installPath`), so only `installPath` counts. Enabled state is `enabledPlugins` (`plugin@marketplace`: true/false) in the user, project and local settings files; a `false` entry is a disabled plugin whose `installPath` still exists. How the three settings layers combine for a project-scope entry was not tested. Plugins loaded with `--plugin-dir` appear in neither file.
+4. **Managed skill and agent roots: unverified; source https://code.claude.com/docs/en/managed-settings, /skills, /sub-agents.** Skills are at `.claude/skills/` and agents at `.claude/agents/` inside the managed settings directory: `/Library/Application Support/ClaudeCode/` on macOS, `/etc/claude-code/` on Linux and WSL. Neither folder exists on the probe machine, so it was not testable.
+5. **`PreToolUse` for `Read` of a `SKILL.md`: verified.** Payload above, from `claude -p "Use the Read tool to read <path>/SKILL.md ..." --allowedTools Read`.
+6. **Subagent `session_id`: verified.** Payload above, from `claude -p "Use the Agent tool with subagent_type probeplug:pagent ..." --allowedTools Agent Bash`.

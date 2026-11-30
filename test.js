@@ -34,6 +34,9 @@ if (existsSync(pluginsDir)) {
 
   const mktByName = new Map(mkt.plugins.map((p) => [p.name, p]));
   const mktSources = new Set(mkt.plugins.map((p) => p.source));
+  // Opt-out list lives in the generator: OPT_OUT="name ..." (listed, never enabled).
+  const genSrc = readFileSync(join(repo, 'scripts', 'gen-marketplace.sh'), 'utf8');
+  const optOut = new Set((genSrc.match(/^OPT_OUT="([^"]*)"/m)?.[1] ?? '').split(/\s+/).filter(Boolean));
 
   for (const name of dirs) {
     const mf = join(pluginsDir, name, '.claude-plugin', 'plugin.json');
@@ -42,7 +45,11 @@ if (existsSync(pluginsDir)) {
     assert.equal(pname, name, `plugins/${name} plugin.json name matches dir`);
     assert.ok(mktByName.has(pname), `${pname} listed in marketplace.json`);
     assert.ok(mktSources.has(`./plugins/${name}`), `marketplace source ./plugins/${name} present`);
-    assert.equal(enabled[`${pname}@dsh`], true, `${pname}@dsh enabled in settings.json`);
+    if (optOut.has(pname)) {
+      assert.equal(enabled[`${pname}@dsh`], undefined, `${pname} opted out, absent from enabledPlugins`);
+    } else {
+      assert.equal(enabled[`${pname}@dsh`], true, `${pname}@dsh enabled in settings.json`);
+    }
   }
   // No stale entries pointing at non-existent dirs.
   for (const p of mkt.plugins) {
