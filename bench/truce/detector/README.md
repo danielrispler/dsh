@@ -16,4 +16,4 @@ The labelled Pairs the Detector's Precision and Recall are measured on (spec #32
 
 ## Labels
 
-`label` is `clash`, `no_clash`, or `null` (left out of the set). The set needs at least 20 `clash`, among them the 16 `skillclash-job` Pairs and at least 4 real Pairs, and at least 20 `no_clash`. `labelled_on` is the date the labels were fixed.
+`label` is `clash`, `no_clash`, or `null` (left out of the set). Claude (`claude -p`, default model) and Gemini (`agy`) each labelled every Pair blind, before the Detector ever ran on it, using the Detector prompt's definition of a Clash; the maintainer approved the Pairs they agreed on and decided every Pair they disagreed on, plus `prototype+test-driven-development` (both said no Clash, though it is a benchmark Pair). `labelled_by` records which. The set needs at least 20 `clash`, among them the 16 `skillclash-job` Pairs and at least 4 real Pairs, and at least 20 `no_clash`. `labelled_on` is the date the labels were fixed.
