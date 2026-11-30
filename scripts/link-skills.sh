@@ -5,7 +5,7 @@ set -euo pipefail
 #   Claude Code  ~/.claude/skills/<name>   (symlink)
 #   Codex        ~/.agents/skills/<name>   (symlink)
 #   Antigravity  ~/.gemini/config/skills.json, one absolute entry per bucket
-# deprecated/ and external/ are never linked. in-progress/ is linked so drafts
+# deprecated/ is never linked. in-progress/ is linked so drafts
 # can be tried in real repos before promotion.
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -37,7 +37,7 @@ for DEST in "${DESTS[@]}"; do
   done
 
   for bucket in "${BUCKETS[@]}"; do
-    dir="$REPO/skills/internal/$bucket"
+    dir="$REPO/skills/$bucket"
     [ -d "$dir" ] || continue
     for src in "$dir"/*/; do
       src="${src%/}"
@@ -58,7 +58,7 @@ done
 if [ -d "$(dirname "$GEMINI")" ]; then
   dirs=()
   for bucket in "${BUCKETS[@]}"; do
-    [ -d "$REPO/skills/internal/$bucket" ] && dirs+=("$REPO/skills/internal/$bucket")
+    [ -d "$REPO/skills/$bucket" ] && dirs+=("$REPO/skills/$bucket")
   done
   node - "$GEMINI" "${dirs[@]}" <<'JS'
 const fs = require('fs');

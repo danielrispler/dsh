@@ -17,12 +17,12 @@ _Skills for daily code work._
 
 | Skill | Description |
 |-------|-------------|
-| [dsh-explain-diff](skills/internal/engineering/dsh-explain-diff/SKILL.md) | Readable visual HTML explainer for a diff, branch, PR or ticket, with core reading and open-ended checks. |
-| [dsh-session-brief](skills/internal/engineering/dsh-session-brief/SKILL.md) | HTML orientation brief for the start of a session: current state, goal and missing context. |
-| [dsh-visual](skills/internal/engineering/dsh-visual/SKILL.md) | Shared workflow and tools for the dsh explainers: build with verified source references, check rendering. |
-| [release](skills/internal/engineering/release/SKILL.md) | Prepare the repo's next release as a Release PR, by the repo's `docs/agents/release.md`. |
-| [setup-dsh](skills/internal/engineering/setup-dsh/SKILL.md) | Configure a repo for the dsh skills that need per-repo settings (`docs/agents/*.md`). |
-| [ship](skills/internal/engineering/ship/SKILL.md) | Merge a PR by the repo's `docs/agents/ship.md`. |
+| [dsh-explain-diff](skills/engineering/dsh-explain-diff/SKILL.md) | Readable visual HTML explainer for a diff, branch, PR or ticket, with core reading and open-ended checks. |
+| [dsh-session-brief](skills/engineering/dsh-session-brief/SKILL.md) | HTML orientation brief for the start of a session: current state, goal and missing context. |
+| [dsh-visual](skills/engineering/dsh-visual/SKILL.md) | Shared workflow and tools for the dsh explainers: build with verified source references, check rendering. |
+| [release](skills/engineering/release/SKILL.md) | Prepare the repo's next release as a Release PR, by the repo's `docs/agents/release.md`. |
+| [setup-dsh](skills/engineering/setup-dsh/SKILL.md) | Configure a repo for the dsh skills that need per-repo settings (`docs/agents/*.md`). |
+| [ship](skills/engineering/ship/SKILL.md) | Merge a PR by the repo's `docs/agents/ship.md`. |
 
 ### Productivity
 
@@ -30,12 +30,7 @@ _Skills for daily non-code workflow tools._
 
 | Skill | Description |
 |-------|-------------|
-| [hebrew-pr](skills/internal/productivity/hebrew-pr/SKILL.md) | Open a GitHub PR from the current branch with a Hebrew-language description (English conventional-commit title, Hebrew body). |
-
-### External Skills
-
-Third-party skill repos vendored in (`.git` stripped, `REFERENCE.md` each). See
-[`skills/external/`](skills/external/README.md).
+| [hebrew-pr](skills/productivity/hebrew-pr/SKILL.md) | Open a GitHub PR from the current branch with a Hebrew-language description (English conventional-commit title, Hebrew body). |
 
 ## Full plugins (marketplace)
 
@@ -113,11 +108,11 @@ Work against the repo directly. Link skills into Claude Code, Codex and Antigrav
 
 ```bash
 bash scripts/link-skills.sh   # symlink skills into ~/.claude/skills and ~/.agents/skills; add Antigravity entries
-(cd skills/internal/engineering/dsh-visual/scripts && npm install)   # verify.mjs needs playwright-core
+(cd skills/engineering/dsh-visual/scripts && npm install)   # verify.mjs needs playwright-core
 bash scripts/list-skills.sh   # list all available skills
 ```
 
-Each skill lives in `skills/internal/<bucket>/<name>/`:
+Each skill lives in `skills/<bucket>/<name>/`:
 
 ```
 skill-name/
@@ -165,8 +160,7 @@ The mirror project must be anonymously HTTPS-clonable; otherwise the CLI falls b
 `gh`/SSH (set `GIT_SSH_COMMAND`/creds).
 
 **Alternative — `grab-skills`** (anon-archive install, no git needed): downloads the repo
-archive over public-read HTTP and shows a grouped picker of internal **and** vendored
-external skills, copying chosen dirs into `~/.claude/skills`. Run from the internal npm
+archive over public-read HTTP and shows a grouped picker of the skills, copying chosen dirs into `~/.claude/skills`. Run from the internal npm
 mirror:
 
 ```bash

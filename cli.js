@@ -71,27 +71,13 @@ export function findSkills(root) {
     out.push({ group, name, dir, desc: parseDescription(join(dir, 'SKILL.md')) });
   };
 
-  // Internal: skills/internal/<bucket>/<name>/ (fallback: skills/<bucket>/<name>/ mid-reorg).
-  const internalBase = existsSync(join(root, 'skills/internal'))
-    ? join(root, 'skills/internal')
-    : join(root, 'skills');
-  if (existsSync(internalBase)) {
-    for (const bucket of readdirSync(internalBase, { withFileTypes: true })) {
-      if (!bucket.isDirectory() || bucket.name === 'external') continue;
-      for (const s of walkSkills(join(internalBase, bucket.name), root)) {
+  // skills/<bucket>/<name>/
+  const base = join(root, 'skills');
+  if (existsSync(base)) {
+    for (const bucket of readdirSync(base, { withFileTypes: true })) {
+      if (!bucket.isDirectory()) continue;
+      for (const s of walkSkills(join(base, bucket.name), root)) {
         add(bucket.name, s.dir, s.rel);
-      }
-    }
-  }
-
-  // External: skills/external/<repo>/skills/** only — ignores the duplicate
-  // plugins/*/skills and .openclaw/skills mirror trees that live outside <repo>/skills/.
-  const extBase = join(root, 'skills/external');
-  if (existsSync(extBase)) {
-    for (const repo of readdirSync(extBase, { withFileTypes: true })) {
-      if (!repo.isDirectory()) continue;
-      for (const s of walkSkills(join(extBase, repo.name, 'skills'), root)) {
-        add(`external/${repo.name}`, s.dir, s.rel);
       }
     }
   }
