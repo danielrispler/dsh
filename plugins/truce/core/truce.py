@@ -583,6 +583,10 @@ def _handle_active_pairs(st, session_id, agent_id, skills):
             if rec is None:
                 rec = Store.new_record(a, b)
                 st.put_record(rec)
+            if rec["state"] in ("no-clash", "clash") and rec.get("verdict_hashes") != {a: hashes[a], b: hashes[b]}:
+                # The Verdict was made for other skill text: forget it before the Detector starts.
+                rec.update(state="unseen", verdict=None, confidence=None, reason=None, verdict_hashes=None)
+                st.put_record(rec)
             if rec["state"] == "unseen":
                 start_detector(st, a, session["skills"][a], b, session["skills"][b])
                 continue
@@ -595,7 +599,12 @@ def _handle_active_pairs(st, session_id, agent_id, skills):
             if rec["state"] != "bridged" or key in session["injected"]:
                 continue
             if rec.get("bridge_hashes") != {a: hashes[a], b: hashes[b]}:
-                continue  # Stale: not injected
+                stale_key = "stale:" + key  # Stale: not injected; Nudged once per session
+                if can_nudge and stale_key not in session["nudged"]:
+                    nudges.append("truce: the Bridge for %s and %s is Stale, a skill changed since it was approved. "
+                                  "Run /truce to re-approve it." % (a, b))
+                    session["nudged"].append(stale_key)
+                continue
             text = st.get_bridge(a, b)
             if text and text.strip():
                 bridges.append(text.strip())
