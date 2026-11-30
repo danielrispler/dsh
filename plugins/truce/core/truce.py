@@ -558,7 +558,7 @@ def on_subagent_start(event):
     """Record the skills the started subagent preloads (for that subagent only), then handle its Pairs."""
     skills = resolve_agent_skills(event.get("agent_type"), event.get("cwd") or os.getcwd())
     if not skills or not event.get("agent_id"):
-        return []
+        return [], []
     return _record_and_handle(event, skills)
 
 
@@ -574,7 +574,8 @@ def _handle_active_pairs(st, session_id, agent_id, skills):
     session["skills"].update(skills)
     hashes = {n: skill_hash(p) for n, p in session["skills"].items()}
     active = sorted(n for n, h in hashes.items() if h)
-    bridges = []
+    bridges, nudges = [], []
+    can_nudge = not os.environ.get("CI") and not agent_id
     for i, a in enumerate(active):
         for b in active[i + 1:]:
             key = pair_key(a, b)
@@ -585,6 +586,12 @@ def _handle_active_pairs(st, session_id, agent_id, skills):
             if rec["state"] == "unseen":
                 start_detector(st, a, session["skills"][a], b, session["skills"][b])
                 continue
+            if rec["state"] == "clash":
+                if can_nudge and key not in session["nudged"]:
+                    nudges.append("truce: %s and %s may contradict each other (%s). Run /truce to settle it."
+                                  % (a, b, rec.get("reason") or "Clash"))
+                    session["nudged"].append(key)
+                continue
             if rec["state"] != "bridged" or key in session["injected"]:
                 continue
             if rec.get("bridge_hashes") != {a: hashes[a], b: hashes[b]}:
@@ -594,7 +601,7 @@ def _handle_active_pairs(st, session_id, agent_id, skills):
                 bridges.append(text.strip())
                 session["injected"].append(key)
     st.put_session(session_id, agent_id, session)
-    return bridges
+    return bridges, nudges
 
 
 def cmd_hook(_args):
@@ -602,15 +609,20 @@ def cmd_hook(_args):
         return 0  # truce's own model calls must never trigger truce
     event = json.load(sys.stdin)
     if event.get("hook_event_name") == "SubagentStart":
-        bridges = on_subagent_start(event)
+        bridges, nudges = on_subagent_start(event)
     else:
         resolved = resolve_event(event)
-        bridges = on_skill_load(event, resolved) if resolved else []
+        bridges, nudges = on_skill_load(event, resolved) if resolved else ([], [])
+    out = {}
     if bridges:
-        json.dump({"hookSpecificOutput": {
+        out["hookSpecificOutput"] = {
             "hookEventName": event["hook_event_name"],
             "additionalContext": "\n\n".join(bridges),
-        }}, sys.stdout)
+        }
+    if nudges:
+        out["systemMessage"] = "\n".join(nudges)
+    if out:
+        json.dump(out, sys.stdout)
     return 0
 
 
