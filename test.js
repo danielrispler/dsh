@@ -10,9 +10,9 @@ const skills = await findSkills(repo);
 
 assert.ok(skills.length > 0, 'should find at least one skill');
 
-// Internal skill: smart-coverage in engineering bucket, description parsed.
-const sc = skills.find((s) => s.name === 'smart-coverage');
-assert.ok(sc, 'smart-coverage present');
+// Internal skill: dsh-explain-diff in engineering bucket, description parsed.
+const sc = skills.find((s) => s.name === 'dsh-explain-diff');
+assert.ok(sc, 'dsh-explain-diff present');
 assert.equal(sc.group, 'engineering', 'internal group = bucket');
 assert.ok(sc.desc.length > 0, 'description parsed from frontmatter');
 

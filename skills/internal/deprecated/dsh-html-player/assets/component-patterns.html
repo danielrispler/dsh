@@ -1,0 +1,32 @@
+<!-- Ready-to-fill selected forms. Copy only relevant blocks into lessons.html.
+     Execute render.py --components --validate --open; shared assets are inlined and archived.
+     Replace all example content with inspected evidence. Trace is an event walkthrough, not a general simulator. -->
+<div class="ed-compare" data-markdown="Before: describe prior behavior. After: describe changed behavior.">
+  <div><h2>Before</h2><p data-read>Describe prior behavior with a concrete example.</p></div>
+  <div><h2>After</h2><p data-read>Describe changed behavior with the same example.</p></div>
+</div>
+<ol class="ed-flow" data-markdown="Input → fixed candidate → checks scoped to that candidate.">
+  <li><strong>Input</strong><p data-read>Name the input and its identity.</p></li>
+  <li><strong>Fixed candidate</strong><p data-read>Explain the relevant boundary.</p></li>
+  <li><strong>Checks</strong><p data-read>Name the result and its scope.</p></li>
+</ol>
+<div class="ed-evidence"><table>
+  <caption>Observed outcomes and their limits</caption>
+  <thead><tr><th scope="col">Scenario</th><th scope="col">Result and meaning</th></tr></thead>
+  <tbody>
+    <tr><td>Combined candidate</td><td><span class="ed-status" data-outcome="passed">Passed</span><p>The tested snapshot includes its required caller changes.</p></td></tr>
+    <tr><td>Incomplete candidate</td><td><span class="ed-status" data-outcome="expected-failure">Expected failure</span><p>Name the observed failure.</p></td></tr>
+    <tr><td>Production integration</td><td><span class="ed-status">Unverified</span><p>Name the missing evidence.</p></td></tr>
+  </tbody>
+</table></div>
+<div class="ed-metrics"><div><strong>9.129 ms</strong><span>Median candidate load</span></div><div><strong>8.924 ms</strong><span>Median restore</span></div></div>
+<p class="small">State measurement scope, sample count and exclusions alongside the values.</p>
+<div class="ed-trace">
+  <ol class="ed-trace-events">
+    <li data-published="P0" data-worktree="P0" data-lease="free"><h3>Ready</h3><p data-read>The worktree matches the published baseline.</p></li>
+    <li data-published="P0" data-worktree="C-Team" data-lease="held"><h3>Load candidate</h3><p data-read>The retained candidate is loaded under the exclusive lease.</p></li>
+    <li data-published="P1" data-worktree="C-Team" data-lease="held"><h3>Publication advances</h3><p data-read>The test worktree stays fixed; synchronization waits.</p></li>
+    <li data-published="P1" data-worktree="C-Team" data-lease="held"><h3>Checks pass</h3><p data-read>The pass belongs to C-Team and cannot justify overwriting P1.</p></li>
+    <li data-published="P1" data-worktree="P1" data-lease="free"><h3>Restore and release</h3><p data-read>Cleanup restores the current baseline before releasing the lease.</p></li>
+  </ol>
+</div>

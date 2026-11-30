@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{TITLE}}</title>
+<style>
+:root {
+  --paper:#fff; --ground:#edf3f9; --ink:#203446; --muted:#536679;
+  --blue:#2852a0; --rail:#223b54; --green:#24725d; --line:#cad7e4;
+  --soft:#eaf1ff; --success-bg:#eef7f3; --player-bg:#f8fbfe;
+  --primary-bg:#2852a0; --text-scale:1; --radius:12px;
+  font-family:"Avenir Next","Trebuchet MS",sans-serif;
+  color:var(--ink); font-size:calc(17px * var(--text-scale)); line-height:1.6; color-scheme:light;
+}
+:root[data-theme="dark"] {
+  --paper:#1c2937; --ground:#111d2a; --ink:#e5edf5; --muted:#b0c1d2;
+  --blue:#a3c3ff; --rail:#172a3f; --green:#8fd0b7; --line:#3c5167;
+  --soft:#293e58; --success-bg:#203d35; --player-bg:#192737;
+  --primary-bg:#315ba8; color-scheme:dark;
+}
+*{box-sizing:border-box}body{margin:0;background:var(--ground)}
+button,select,input,textarea{font:inherit}button,select{border:1px solid var(--line);border-radius:7px;background:var(--paper);color:var(--ink);padding:8px 14px}
+button,select,summary,input[type=range]{cursor:pointer}button:hover{border-color:var(--blue);background:var(--soft)}button:disabled{opacity:.45;cursor:default}
+button.primary{background:var(--primary-bg);border-color:var(--primary-bg);color:white}a{color:var(--blue);text-underline-offset:3px}a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid #df8d22;outline-offset:4px}[hidden]{display:none!important}
+.app{display:grid;grid-template-columns:230px minmax(0,1fr);min-height:100vh}
+.rail{position:sticky;top:0;height:100vh;background:var(--rail);color:white;padding:30px 18px;display:flex;flex-direction:column;gap:28px}
+.identity{font-size:23px;font-weight:700;letter-spacing:-.6px}.identity small{display:block;font-size:14px;font-weight:400;color:#c1d2e4;letter-spacing:0}
+.rail nav{display:grid;gap:6px}.rail nav a{color:#d6e3f0;text-decoration:none;display:flex;gap:12px;align-items:center;padding:11px 10px;border-radius:7px;font-size:15px}
+.rail nav a span:first-child{width:22px;color:#a9c3df;font-variant-numeric:tabular-nums}.rail nav a[aria-current]{background:#fff;color:#223b54;font-weight:600}
+.rail nav a[aria-current] span:first-child{color:#2852a0}.rail nav a:hover{background:#36536f;color:white}.rail .note{font-size:14px;line-height:1.6;color:#c1d2e4;margin-top:auto}
+.stage{min-width:0;display:flex;flex-direction:column}.lesson-header{position:sticky;top:0;z-index:5;background:var(--ground);border-bottom:1px solid var(--line)}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:17px 30px;font-size:14px;color:var(--muted);flex-wrap:nowrap}
+.topbar strong{color:var(--ink);font-weight:600}.header-actions,.header-tools{display:flex;align-items:center;gap:10px;flex-shrink:0}.header-tools{margin-left:0;flex-shrink:0}
+.topbar button{font-size:14px;padding:6px 11px}.settings-panel{display:flex;align-items:center;flex-wrap:wrap;gap:20px;padding:12px 30px;background:var(--paper);border-top:1px solid var(--line);font-size:14px}
+.setting{display:flex;align-items:center;gap:7px}.settings-panel select{font-size:14px;padding:6px 9px}.settings-panel .small{font-size:12px}
+.player{flex:1;min-width:0;padding:0;margin:0;background:transparent;border:0}
+.player-inner{display:flex;align-items:center;justify-content:center;gap:8px;min-width:0;flex-wrap:wrap}
+.player label{font-size:12px}.player select{font-size:12px;padding:5px 7px;height:32px;max-width:155px}
+.player button{font-size:13px;min-width:34px;width:34px;height:32px;padding:0;line-height:1}
+.player .setting{gap:0;min-width:0}.player .voice-setting{margin:0}.voice-setting select{width:155px;min-width:0}
+.progress-row{display:flex;align-items:center;gap:6px;flex:1;min-width:100px;max-width:215px;margin:0}
+.progress-row input{width:100%;accent-color:var(--blue);min-width:0;margin:0}.progress-row output{min-width:36px;font-size:11px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.player-status{font-size:12px;color:var(--muted);margin:0}.player-status:not(.sr-only){flex-basis:100%;order:10}
+.sr-only{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
+main{width:100%;max-width:none;margin:0;flex:1;padding:30px 40px 28px;scroll-margin-top:220px}
+.lesson{background:var(--paper);padding:28px 32px;border-radius:var(--radius);border:1px solid var(--line)}.step-meta{margin:0 0 10px;color:var(--muted);font-size:.82rem}
+h1{font-size:clamp(1.65rem,3.3vw,2.35rem);line-height:1.17;letter-spacing:-.035em;margin:0 0 18px;font-weight:650;max-width:24ch}
+h2{font-size:1.24rem;line-height:1.3;margin:26px 0 12px;letter-spacing:-.02em}h3{font-size:1rem;margin:0 0 8px}h4{font-size:.94rem;margin:18px 0 8px}
+p{margin:0 0 14px;max-width:72ch}.lead{font-size:1.12rem;line-height:1.55;max-width:60ch}.small{font-size:.82rem;color:var(--muted)}.muted{color:var(--muted)}
+.takeaway{border-left:4px solid var(--green);padding:13px 18px;background:var(--success-bg);margin:22px 0}.takeaway p:last-child{margin:0}
+.compare{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin:22px 0}.compare>div{padding:17px 0;border-top:3px solid var(--line)}.compare>div:last-child{border-color:var(--green)}.compare p:last-child{margin:0}
+details{margin:15px 0;border-top:1px solid var(--line);padding:13px 0 0}summary{font-weight:600;color:var(--blue)}details[open] summary{margin-bottom:14px}details p,details ul{font-size:.94rem}
+ul,ol{padding-left:22px}li{margin:8px 0}pre{padding:16px;background:var(--ground);overflow:auto;border-radius:6px;white-space:pre-wrap}code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.87em}
+.flow{display:flex;flex-wrap:wrap;align-items:center;gap:9px;margin:20px 0}.flow span{padding:8px 12px;border:1px solid var(--line);border-radius:6px;background:var(--ground);font-size:.88rem}.flow .learn{border-color:var(--green);background:var(--success-bg)}.flow b{color:var(--muted);font-weight:400}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0}.experiment{margin:22px 0;border:1px solid var(--line);border-radius:var(--radius);padding:22px;background:var(--ground)}.experiment .compare{margin:0}.experiment .compare>div{border:0;padding:0}
+.value{font-size:2.7rem;font-weight:650;line-height:1.2;font-variant-numeric:tabular-nums;letter-spacing:-1px}.snapshots{margin:0;padding-left:20px;font-size:.88rem}
+.reading{list-style:none;padding:0}.reading>li{display:grid;grid-template-columns:28px 1fr;gap:10px;border-bottom:1px solid var(--line);padding:12px 0;margin:0}.reading .number{color:var(--blue);font-size:1.24rem}.reading h3{margin:0}.reading p{margin:4px 0 0;font-size:.94rem}
+.source-preview{padding:11px 14px;background:var(--ground);border:1px solid var(--line);border-radius:7px;margin:12px 0}.source-preview summary{font-size:.88rem}.source-meta{overflow-wrap:anywhere;font-size:.76rem!important;color:var(--muted);margin:10px 0!important}
+.markdown-preview{border-top:1px solid var(--line);padding-top:14px}.markdown-preview p{margin:0 0 12px}.markdown-preview ul,.markdown-preview ol{font-size:.94rem}.markdown-preview h3{margin:20px 0 10px}.markdown-preview h3:first-child{margin-top:0}
+.question{margin:20px 0}.question h2{font-size:1.35rem;line-height:1.45;margin-top:12px;max-width:56ch}.question-controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.question-count{font-size:.82rem;color:var(--muted);margin-right:auto}
+.speaking{background:var(--soft);outline:2px solid var(--blue);outline-offset:3px;border-radius:3px}
+.current-state{margin:20px 0;padding:16px 20px;background:var(--ground);border-radius:8px}.current-state h2{margin:0 0 12px;font-size:1.12rem}.current-state ul{margin:0}.current-state li{font-size:.94rem}
+.next-map{display:grid;gap:12px;margin:20px 0}.next-path{border-left:3px solid var(--blue);padding:10px 16px;background:var(--ground)}.next-path p{font-size:.94rem;margin:5px 0 0}.next-path h3{margin:0}
+.resources{padding-left:22px}.resources li{padding:8px 0}.resources p{font-size:.88rem;margin:3px 0 0;color:var(--muted)}
+.copy-feedback{font-size:12px;color:var(--muted)}.copy-fallback{margin:0 40px 24px;padding:16px;background:var(--paper);border:1px solid var(--line);border-radius:8px}.copy-fallback textarea{width:100%;min-height:180px;background:var(--ground);color:var(--ink);padding:12px;border:1px solid var(--line);font-size:14px}
+.skip{position:absolute;left:240px;top:-70px;z-index:10;background:var(--paper);padding:10px}.skip:focus{top:8px}noscript p{padding:20px}
+@media(max-width:1000px){.app{grid-template-columns:190px minmax(0,1fr)}.rail{padding:25px 14px}.topbar,.settings-panel{padding-left:24px;padding-right:24px}.topbar strong{display:none}.header-tools{margin-left:auto}main{padding:25px 24px}.lesson{padding:25px}.skip{left:200px}}
+@media(max-width:660px){.app{display:block}.rail{height:auto;position:static;padding:15px;gap:13px}.identity{font-size:20px;display:flex;gap:12px;align-items:baseline}.identity small{font-size:13px}.rail nav{display:flex;overflow:auto;gap:6px;padding-bottom:3px}.rail nav a{flex-shrink:0;padding:8px 10px;font-size:14px}.rail .note{display:none}.topbar{padding:11px 15px;gap:10px}.topbar strong{display:none}.header-actions{gap:7px}.header-actions #step-label{font-size:12px}.header-tools{gap:6px;margin-left:auto}.topbar button{font-size:12px;padding:6px 8px}.header-tools #copy-page{font-size:0}.header-tools #copy-page::after{content:'Copy MD';font-size:12px}.settings-panel{padding:12px 15px;gap:10px}.settings-panel .small{display:none}main{padding:18px 14px}.lesson{padding:23px 20px}.lead{font-size:1rem}.compare{grid-template-columns:1fr;gap:15px}.skip{left:10px}.experiment{padding:17px}.copy-fallback{margin:0 14px 20px}.reading>li{grid-template-columns:22px 1fr;gap:6px}}
+
+@media(max-width:1500px){.topbar strong{display:none}.topbar{gap:12px;padding:12px 22px}.header-tools #copy-page{font-size:0}.header-tools #copy-page::after{content:'Copy MD';font-size:13px}}
+@media(max-width:1100px){.topbar{flex-wrap:wrap}.player{order:3;flex-basis:100%}.player-inner{justify-content:flex-start}.progress-row{max-width:none}.header-tools{margin-left:auto}}
+@media(max-width:660px){.topbar{padding:10px 15px;gap:10px}.player-inner{flex-wrap:wrap;gap:7px}.progress-row{min-width:145px;max-width:180px}.voice-setting select{width:150px}.player button{min-width:34px}.header-tools #copy-page::after{font-size:12px}}
+
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+@media print{.app{display:block}.rail,.lesson-header,.actions,.question-controls,.copy-fallback{display:none}.lesson[hidden],.question[hidden]{display:block!important}.lesson{break-before:page;border:0}main{padding:0}.speaking{outline:0;background:transparent}}
+</style>
+</head>
+<body>
+<a class="skip" href="#lesson-content">Skip to lesson</a>
+<div class="app">
+<aside class="rail">
+  <div class="identity">{{PROJECT}}<small>Learn the change</small></div>
+  <nav id="lesson-nav" aria-label="Lesson steps"></nav>
+  <p class="note">Explore the model.<br>Explain the mechanism.<br>Shape the next idea.</p>
+</aside>
+<div class="stage">
+<header class="lesson-header">
+<div class="topbar"><strong>{{TITLE}}</strong><div class="header-actions"><button id="previous" type="button">Back</button><span id="step-label">Guided lesson</span><button id="next" class="primary" type="button">Next</button></div><section class="player" aria-label="Read aloud">
+<div class="player-inner">
+<button class="primary" id="play" type="button" aria-label="Read aloud" title="Read aloud" data-state="idle">▶</button>
+<div class="progress-row"><input id="seek" type="range" min="0" max="0" value="0" step="1" aria-label="Narration position, in sentences" aria-describedby="seek-help" title="Seek by sentence"><output id="progress" for="seek">0 / 0</output></div>
+<div class="setting"><label class="sr-only" for="rate">Narration speed</label><select id="rate" title="Narration speed"><option value="0.8">0.8×</option><option value="1" selected>1×</option><option value="1.2">1.2×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></div>
+<div class="setting voice-setting"><label class="sr-only" for="voice">Narration voice</label><select id="voice" title="Narration voice"><optgroup label="Premium &amp; enhanced"><option disabled>Loading available voices…</option></optgroup><optgroup label="Other voices"><option value="">Browser default</option></optgroup></select></div>
+<div class="setting"><label class="sr-only" for="scope">Read whole lesson or current step</label><select id="scope" title="Read whole lesson or current step"><option value="all">All</option><option value="step">Step</option></select></div>
+<p id="narration-status" class="player-status sr-only" role="status">Ready to read.</p>
+<p id="seek-help" class="sr-only">Seek by sentence. Reads lesson text, opening explanations as it goes; reveal a quiz answer to include it.</p>
+</div>
+</section><div class="header-tools"><button id="copy-page" type="button" title="Copy this page, including deeper explanations, as Markdown">Copy page as Markdown</button><button id="display-settings" type="button" aria-expanded="false" aria-controls="settings-panel">Settings</button></div></div>
+<div id="settings-panel" class="settings-panel" hidden>
+  <div class="setting"><label for="theme">Theme</label><select id="theme"><option value="light">Light</option><option value="dark">Dark</option><option value="system">System</option></select></div>
+  <div class="setting"><label for="text-size">Text size</label><select id="text-size"><option value="0.9">Small</option><option value="1" selected>Normal</option><option value="1.15">Large</option><option value="1.3">Extra large</option></select></div>
+  <span class="small">Display and voice preferences stay in this browser.</span>
+</div>
+
+<p id="copy-feedback" class="copy-feedback" role="status" hidden></p>
+</header>
+<main id="lesson-content">
+{{LESSONS}}
+<p id="page-count" class="small" style="margin-top:16px"></p>
+<noscript><p>Enable JavaScript for step navigation, narration, and the experiment. The lesson text remains readable here.</p></noscript>
+</main>
+<section id="copy-fallback" class="copy-fallback" aria-label="Copy Markdown manually" hidden>
+<label for="copy-text">Select this Markdown and press Command-C (or Ctrl-C).</label>
+<textarea id="copy-text" readonly></textarea>
+</section>
+
+</div>
+</div>
+<script>
+(() => {
+  const byId = id => document.getElementById(id);
+  let preferences = {};
+  try { preferences = JSON.parse(localStorage.getItem('explain-diff-personal-preferences') || '{}') || {}; } catch {}
+  function savePreferences() { try { localStorage.setItem('explain-diff-personal-preferences', JSON.stringify(preferences)); } catch {} }
+  const media = window.matchMedia('(prefers-color-scheme: dark)');
+  function applyDisplay() {
+    const choice = byId('theme').value;
+    document.documentElement.dataset.theme = choice === 'system' ? (media.matches ? 'dark' : 'light') : choice;
+    document.documentElement.style.setProperty('--text-scale', byId('text-size').value);
+    preferences.theme = choice; preferences.size = byId('text-size').value; savePreferences();
+  }
+  if (['light','dark','system'].includes(preferences.theme)) byId('theme').value = preferences.theme;
+  if (['0.9','1','1.15','1.3'].includes(preferences.size)) byId('text-size').value = preferences.size;
+  if (['0.8','1','1.2','1.5','2'].includes(preferences.rate)) byId('rate').value = preferences.rate;
+  applyDisplay();
+  byId('theme').addEventListener('change', applyDisplay); byId('text-size').addEventListener('change', applyDisplay);
+  media.addEventListener('change', applyDisplay);
+  byId('display-settings').addEventListener('click', () => {
+    const panel = byId('settings-panel'); panel.hidden = !panel.hidden;
+    byId('display-settings').setAttribute('aria-expanded', String(!panel.hidden));
+  });
+  const lessons = [...document.querySelectorAll('.lesson')];
+  let current = Math.max(0, lessons.findIndex(el => '#' + el.id === location.hash));
+  const links = lessons.map((lesson, i) => {
+    const link = document.createElement('a');
+    link.href = '#' + lesson.id;
+    const number = document.createElement('span'); number.textContent = String(i + 1);
+    const label = document.createElement('span'); label.textContent = lesson.dataset.title;
+    link.append(number, label); byId('lesson-nav').append(link);
+    link.addEventListener('click', event => { event.preventDefault(); navigate(i); });
+    return link;
+  });
+  function showStep(index, focus = false) {
+    current = index;
+    lessons.forEach((lesson, i) => { lesson.hidden = i !== current; });
+    links.forEach((link, i) => { if (i === current) link.setAttribute('aria-current', 'step'); else link.removeAttribute('aria-current'); });
+    byId('previous').disabled = current === 0; byId('next').disabled = current === lessons.length - 1;
+    byId('step-label').textContent = `Step ${current + 1} of ${lessons.length}`;
+    byId('page-count').textContent = lessons[current].dataset.title;
+    byId('copy-page').setAttribute('aria-label', `Copy page ${current + 1} as Markdown`);
+    byId('copy-fallback').hidden = true; byId('copy-feedback').hidden = true;
+    if (focus) { const heading = lessons[current].querySelector('h1'); heading.tabIndex = -1; heading.focus(); }
+  }
+  function navigate(index) {
+    stopSpeech(); showStep(index, true); prepare(index);
+    history.replaceState(null, '', '#' + lessons[index].id);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+  byId('previous').addEventListener('click', () => navigate(Math.max(0, current - 1)));
+  byId('next').addEventListener('click', () => navigate(Math.min(lessons.length - 1, current + 1)));
+  window.addEventListener('hashchange', () => { const i = lessons.findIndex(el => '#' + el.id === location.hash); if (i >= 0) navigate(i); });
+  showStep(current);
+
+  // Native speech has no audio timeline: seek to verified sentence boundaries.
+  const synth = window.speechSynthesis;
+  const supported = Boolean(synth && window.SpeechSynthesisUtterance);
+  const segmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(document.documentElement.lang || 'en', {granularity:'sentence'}) : null;
+  let chunks = [], cursor = 0, state = 'idle', generation = 0, utterance = null, finished = false, endedWhilePaused = false;
+  function collect() {
+    const roots = byId('scope').value === 'step' ? [lessons[current]] : lessons;
+    return roots.flatMap(root => [...root.querySelectorAll('[data-read]')].flatMap(node => {
+      for (let parent = node.parentElement; parent && parent !== root; parent = parent.parentElement) {
+        if (parent.tagName === 'DETAILS' && !parent.open && parent.closest('.question')) return [];
+      }
+      const text = node.textContent.replace(/\s+/g, ' ').trim();
+      const parts = segmenter ? [...segmenter.segment(text)].map(part => part.segment) : (text.match(/[^.!?]+(?:[.!?]+|$)/g) || []);
+      return parts.filter(text => text.trim()).map(text => ({ text: text.trim(), node, lesson: lessons.indexOf(root) }));
+    }));
+  }
+  function updatePlayer() {
+    const action = state === 'playing' ? 'Pause narration' : state === 'paused' ? 'Resume narration' : 'Read aloud';
+    byId('play').textContent = state === 'playing' ? '❚❚' : '▶';
+    byId('play').dataset.state = state; byId('play').setAttribute('aria-label', action); byId('play').title = action;
+    byId('seek').max = String(Math.max(0, chunks.length - 1)); byId('seek').value = String(cursor);
+    byId('seek').disabled = !supported || !chunks.length;
+    byId('progress').textContent = `${chunks.length ? cursor + 1 : 0}/${chunks.length}`;
+    byId('seek').setAttribute('aria-valuetext', chunks.length ? `Sentence ${cursor + 1} of ${chunks.length}: ${chunks[cursor].text}` : 'No narration text');
+  }
+  function clearHighlight() { document.querySelectorAll('.speaking').forEach(node => node.classList.remove('speaking')); }
+  function stopSpeech() {
+    generation++; state = 'idle'; utterance = null; endedWhilePaused = false;
+    if (supported) { synth.cancel(); synth.resume(); }
+    clearHighlight(); updatePlayer();
+  }
+  function prepare(preferred = current) {
+    chunks = collect(); cursor = Math.max(0, chunks.findIndex(chunk => chunk.lesson === preferred)); finished = false; updatePlayer();
+    byId('narration-status').classList.toggle('sr-only', supported);
+    byId('narration-status').textContent = supported ? 'Ready to read.' : 'Read aloud is unavailable in this browser. Open this file in Safari or Chrome.';
+  }
+  function revealChunk(chunk) {
+    showStep(chunk.lesson);
+    for (let parent = chunk.node.parentElement; parent; parent = parent.parentElement) {
+      if (parent.tagName === 'DETAILS') parent.open = true;
+    }
+    const question = chunk.node.closest('.question');
+    if (question) { question.parentElement.querySelectorAll('.question').forEach(node => { node.hidden = node !== question; }); question.dispatchEvent(new Event('narrationfocus')); }
+  }
+  function advance() {
+    if (cursor + 1 < chunks.length) { cursor++; updatePlayer(); speak(); }
+    else { stopSpeech(); finished = true; byId('narration-status').textContent = 'Reading complete. Take a moment to explain the idea yourself.'; }
+  }
+  function speak() {
+    if (!chunks.length || !supported) return;
+    byId('narration-status').classList.add('sr-only');
+    const token = generation, chunk = chunks[cursor];
+    revealChunk(chunk);
+    clearHighlight(); chunk.node.classList.add('speaking');
+    const rect = chunk.node.getBoundingClientRect(), headerBottom = document.querySelector('.lesson-header').getBoundingClientRect().bottom;
+    if (rect.top < headerBottom + 12 || rect.bottom > innerHeight - 20) chunk.node.scrollIntoView({block:'center',behavior:'instant'});
+    byId('narration-status').textContent = chunk.text;
+    utterance = new SpeechSynthesisUtterance(chunk.text);
+    utterance.lang = document.documentElement.lang || 'en'; utterance.rate = Number(byId('rate').value);
+    const voice = synth.getVoices().find(voice => voice.voiceURI === byId('voice').value); if (voice) utterance.voice = voice;
+    utterance.onend = () => {
+      if (generation !== token) return;
+      if (state === 'paused') { endedWhilePaused = true; return; }
+      if (state === 'playing') advance();
+    };
+    utterance.onerror = event => {
+      if (generation !== token) return;
+      stopSpeech(); byId('narration-status').classList.remove('sr-only'); byId('narration-status').textContent = `Reading stopped (${event.error}). Try another voice or reopen this file in Safari or Chrome.`;
+    };
+    synth.speak(utterance); updatePlayer();
+  }
+  byId('play').addEventListener('click', () => {
+    if (!supported) return;
+    if (state === 'playing') { state = 'paused'; synth.pause(); byId('narration-status').textContent = 'Paused. Resume or seek to another sentence.'; }
+    else if (state === 'paused') { state = 'playing'; synth.resume(); byId('narration-status').textContent = chunks[cursor].text; if (endedWhilePaused) { endedWhilePaused = false; advance(); } }
+    else { const previous = finished ? null : chunks[cursor]; chunks = collect(); cursor = Math.max(0, chunks.findIndex(chunk => chunk.node === previous?.node && chunk.text === previous?.text)); finished = false; state = 'playing'; speak(); }
+    updatePlayer();
+  });
+  byId('seek').addEventListener('input', () => {
+    const playing = state === 'playing', destination = Number(byId('seek').value);
+    stopSpeech(); finished = false; cursor = Math.max(0, Math.min(destination, chunks.length - 1)); updatePlayer();
+    if (chunks[cursor]) { revealChunk(chunks[cursor]); byId('narration-status').textContent = chunks[cursor].text; }
+    if (playing) { state = 'playing'; speak(); }
+  });
+  byId('scope').addEventListener('change', () => { stopSpeech(); prepare(); });
+  for (const id of ['rate','voice']) byId(id).addEventListener('change', () => { preferences[id] = byId(id).value; savePreferences(); const playing = state === 'playing'; stopSpeech(); if (playing) { state = 'playing'; speak(); } });
+  function populateVoices() {
+    const selection = byId('voice'), selected = preferences.voice ?? selection.value;
+    const language = (document.documentElement.lang || 'en').split('-')[0];
+    const voices = synth.getVoices().filter(voice => voice.lang.split(/[-_]/)[0] === language);
+    const premium = voices.filter(voice => /premium|enhanced/i.test(voice.name));
+    const other = voices.filter(voice => !/premium|enhanced/i.test(voice.name));
+    premium.sort((a,b) => Number(/premium/i.test(b.name)) - Number(/premium/i.test(a.name)) || a.name.localeCompare(b.name));
+    other.sort((a,b) => a.name.localeCompare(b.name));
+    const qualityGroup = document.createElement('optgroup'); qualityGroup.label = 'Premium & enhanced';
+    for (const voice of premium) qualityGroup.append(new Option(voice.name, voice.voiceURI));
+    if (!premium.length) { const empty = new Option('None reported by this browser', '__unavailable__'); empty.disabled = true; qualityGroup.append(empty); }
+    const otherGroup = document.createElement('optgroup'); otherGroup.label = 'Other voices';
+    otherGroup.append(new Option('Browser default', ''));
+    for (const voice of other) otherGroup.append(new Option(`${voice.name}${voice.localService ? ' (local)' : ''}`, voice.voiceURI));
+    selection.replaceChildren(qualityGroup, otherGroup);
+    if (selected && voices.some(voice => voice.voiceURI === selected)) selection.value = selected;
+    else if (!Object.hasOwn(preferences, 'voice') && premium.length) selection.value = premium[0].voiceURI;
+    else selection.value = '';
+  }
+  if (supported) { populateVoices(); synth.addEventListener('voiceschanged', populateVoices); }
+  else { ['play','scope','rate','voice'].forEach(id => { byId(id).disabled = true; }); }
+  window.addEventListener('pagehide', stopSpeech);
+  document.querySelectorAll('.lesson details').forEach(details => details.addEventListener('toggle', () => {
+    // Explanation visibility does not change the queue; quiz answers do.
+    if (!details.closest('.question')) return;
+    const previous = chunks[cursor]; stopSpeech(); chunks = collect();
+    cursor = Math.max(0, chunks.findIndex(chunk => chunk.node === previous?.node && chunk.text === previous?.text)); finished = false; updatePlayer();
+    byId('narration-status').textContent = 'Reading text updated. Press Read aloud to continue.';
+  }));
+  prepare();
+function markdown(node) {
+  if (node.nodeType === Node.TEXT_NODE) return node.textContent.replace(/\s+/g, ' ');
+  if (node.nodeType !== Node.ELEMENT_NODE || node.hasAttribute('data-copy-ignore')) return '';
+  const tag = node.tagName.toUpperCase();
+  if (['BUTTON','INPUT','SELECT','TEXTAREA','SCRIPT','STYLE','NOSCRIPT'].includes(tag)) return '';
+  const children = () => [...node.childNodes].map(markdown).join('');
+  if (node.hasAttribute('data-markdown')) return '\n\n' + node.dataset.markdown + '\n\n';
+  if (node.matches('.source-preview')) {
+    return `\n\n### ${node.querySelector('summary').textContent.trim()}\n\nSource: ${node.dataset.source}\n\n${node.querySelector('.source-markdown').textContent}\n\n`;
+  }
+  if (tag === 'SVG') return `\n\n> Diagram: ${node.querySelector('title')?.textContent || ''}. ${node.querySelector('desc')?.textContent || ''}\n\n`;
+  if (tag === 'PRE') {
+    const text = node.textContent;
+    const runs = text.match(/`+/g) || [];
+    const fence = '`'.repeat(Math.max(3, ...runs.map(run => run.length + 1)));
+    return `\n\n${fence}\n${text}\n${fence}\n\n`;
+  }
+  if (tag === 'CODE') { const text = node.textContent; const fence = '`'.repeat(Math.max(1, ...(text.match(/`+/g) || []).map(run => run.length + 1))); return fence + ' ' + text + ' ' + fence; }
+  if (/^H[1-6]$/.test(tag)) return '\n\n' + '#'.repeat(Number(tag[1])) + ' ' + children().trim() + '\n\n';
+  if (tag === 'STRONG' || tag === 'B') return '**' + children().trim() + '**';
+  if (tag === 'EM' || tag === 'I') return '*' + children().trim() + '*';
+  if (tag === 'A') return `[${children().trim()}](<${node.getAttribute('href')}>)`;
+  if (tag === 'BR') return '\n';
+  if (tag === 'IMG') return `![${node.alt}](<${node.getAttribute('src')}>)`;
+  if (tag === 'UL' || tag === 'OL') return '\n\n' + [...node.children].filter(child => child.tagName === 'LI').map((child,i) => (tag === 'OL' ? `${i + 1}. ` : '- ') + markdown(child).trim().replace(/\n/g,'\n   ')).join('\n') + '\n\n';
+  if (tag === 'TABLE') {
+    const rows = [...node.querySelectorAll('tr')].map(row => '| ' + [...row.children].map(cell => markdown(cell).trim().replace(/\|/g,'\\|').replace(/\n/g,' ')).join(' | ') + ' |');
+    if (rows.length) rows.splice(1,0,'| ' + [...node.querySelector('tr').children].map(()=>'---').join(' | ') + ' |');
+    return '\n\n' + rows.join('\n') + '\n\n';
+  }
+  if (tag === 'SUMMARY') return '\n\n### ' + children().trim() + '\n\n';
+  if (['P','DIV','SECTION','ARTICLE','DETAILS','BLOCKQUOTE'].includes(tag)) return '\n\n' + children().trim() + '\n\n';
+  return children();
+}
+byId('copy-page').addEventListener('click', async () => {
+  const lesson = lessons[current], button = byId('copy-page');
+  const project = document.querySelector('.identity').firstChild.textContent.trim();
+  const text = `Project: ${project}\nExplainer: ${document.title}\nPage: ${current + 1} of ${lessons.length}\n\n` + markdown(lesson).replace(/\n[ \t]+\n/g,'\n\n').replace(/\n{3,}/g,'\n\n').trim() + '\n';
+  button.disabled = true;
+  try {
+    if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
+    else throw new Error('clipboard unavailable');
+    byId('copy-feedback').textContent = `Page ${lessons.indexOf(lesson) + 1} copied as Markdown, including deeper explanations.`;
+    byId('copy-feedback').hidden = false;
+  } catch {
+    const textarea = byId('copy-text'); textarea.value = text;
+    byId('copy-fallback').hidden = false; textarea.focus(); textarea.select();
+    let copied = false;
+    try { copied = document.execCommand('copy'); } catch {}
+    byId('copy-feedback').textContent = copied ? 'Markdown copied.' : 'Select the Markdown below and press Command-C (or Ctrl-C).';
+    byId('copy-feedback').hidden = false;
+    if (copied) byId('copy-fallback').hidden = true;
+    else byId('copy-fallback').scrollIntoView({block:'center',behavior:'instant'});
+  } finally { button.disabled = false; }
+});
+
+  {{EXTRA_SCRIPT}}
+})();
+</script>
+</body>
+</html>
