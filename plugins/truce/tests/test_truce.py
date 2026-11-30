@@ -689,6 +689,20 @@ class DetectorTest(unittest.TestCase):
         self.assertEqual((rec["state"], rec["verdict"], rec["verdict_hashes"]), ("bridged", None, None))
         self.assertEqual(self.f.error_lines(), [])
 
+    def test_verdict_arriving_after_the_pair_was_allowed_is_discarded(self):
+        self.f.answer("CLASH", 0.9)
+        self.f.stub_env["STUB_WAIT"] = "1"
+        self.f.load("alpha")
+        self.f.load("beta")
+        self.f.wait(self.f.calls, "the Detector call")
+        self.assertEqual(self.f.run(["allow", "alpha", "beta"]).returncode, 0)
+        self.f.release()
+        self.f.wait_detectors_done(1)
+
+        rec = self.f.show("alpha", "beta")
+        self.assertEqual((rec["state"], rec["verdict"], rec["verdict_hashes"]), ("allowed", None, None))
+        self.assertEqual(self.f.error_lines(), [])
+
     def test_verdict_records_the_hashes_of_the_text_the_detector_saw(self):
         alpha = self.f.personal_skill("alpha")
         beta = self.f.personal_skill("beta")
