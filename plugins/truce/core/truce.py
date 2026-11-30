@@ -3,7 +3,8 @@
     truce.py hook                          hook event JSON on stdin, hook JSON (or nothing) on stdout
     truce.py approve <a> <b> --lead <name> Bridge text on stdin; stores the Pair as bridged
     truce.py show <a> <b>                  the Pair's record as JSON, with its Bridge file path
-    truce.py status                        JSON: pending Clashes, Stale Bridges, unavailable count, Bridge and Allow counts
+    truce.py status                        JSON: pending Clashes, Stale Bridges, missing or empty Bridge files, corrupt
+                                           files moved aside, unavailable count, Bridge and Allow counts
     truce.py allow <a> <b>                 mark the Pair as needing no Bridge (prints nothing)
     truce.py detect <a> <path-a> <b> <path-b>
                                            run the Detector for a Pair now and store its Verdict
@@ -11,7 +12,7 @@
 
 Environment: CLAUDE_PLUGIN_DATA (state folder), TRUCE_INTERNAL=1 (hooks exit at once),
 CI (no Detector), TRUCE_CLAUDE (the `claude` command; tests use a stub),
-TRUCE_TIMEOUT (seconds per model call, default 120; for tests).
+TRUCE_TIMEOUT (seconds per model call, default 120; for tests), TRUCE_NOW (epoch seconds; for tests).
 """
 import contextlib
 import datetime
@@ -225,8 +226,16 @@ def skill_hash(path):
 # --- Store -------------------------------------------------------------------
 
 
+def clock():
+    """Seconds since the epoch (TRUCE_NOW overrides it, for tests)."""
+    try:
+        return float(os.environ["TRUCE_NOW"])
+    except (KeyError, ValueError):
+        return time.time()
+
+
 def now():
-    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+    return datetime.datetime.fromtimestamp(clock(), datetime.timezone.utc).isoformat(timespec="seconds")
 
 
 def pair_key(a, b):
@@ -285,21 +294,47 @@ class Store:
         return self._path("pairs", pair_key(a, b) + ".md")
 
     def get_record(self, a, b):
-        return self._read_json(self.record_path(a, b))
+        """The Pair's record, or None if there is none. A record that can't be parsed is moved
+        to the corrupt folder and logged, and the Pair counts as unseen. Call under the lock."""
+        return self._load_record(self.record_path(a, b))
 
     def all_records(self):
-        """Every Pair record on disk, in file order; unreadable files are skipped."""
+        """Every Pair record on disk, in file order; corrupt ones are moved aside. Call under the lock."""
         folder = self._path("pairs")
-        records = []
-        for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
-            if name.endswith(".json"):
-                try:
-                    rec = self._read_json(os.path.join(folder, name))
-                except ValueError:
-                    continue
-                if isinstance(rec, dict) and isinstance(rec.get("skills"), list) and len(rec["skills"]) == 2:
-                    records.append(rec)
-        return records
+        names = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+        loaded = (self._load_record(os.path.join(folder, n)) for n in names if n.endswith(".json"))
+        return [rec for rec in loaded if rec]
+
+    def _load_record(self, path):
+        try:
+            rec = self._read_json(path)
+        except (ValueError, UnicodeDecodeError) as e:
+            return self._quarantine(path, "not JSON (%s)" % e)
+        if rec is None:
+            return None
+        skills = rec.get("skills") if isinstance(rec, dict) else None
+        if not (isinstance(skills, list) and len(skills) == 2 and all(isinstance(n, str) for n in skills)
+                and os.path.basename(path) == pair_key(*skills) + ".json" and rec.get("state") in self.STATES):
+            return self._quarantine(path, "not a Pair record")
+        return rec
+
+    def _quarantine(self, path, why):
+        """Move a corrupt file into the corrupt folder (never overwriting one there) and log it."""
+        os.makedirs(self._path("corrupt"), exist_ok=True)
+        dest, n = self._path("corrupt", os.path.basename(path)), 0
+        while os.path.exists(dest):
+            n += 1
+            dest = self._path("corrupt", "%s.%d" % (os.path.basename(path), n))
+        os.replace(path, dest)
+        self.log_error("corrupt record %s moved to %s: %s" % (os.path.basename(path), dest, why))
+        return None
+
+    def corrupt_files(self):
+        """Files in the corrupt folder; each stays reported until the user deletes it."""
+        folder = self._path("corrupt")
+        return [os.path.join(folder, n) for n in sorted(os.listdir(folder))] if os.path.isdir(folder) else []
+
+    STATES = ("unseen", "no-clash", "clash", "bridged", "allowed")
 
     @staticmethod
     def new_record(a, b):
@@ -344,14 +379,28 @@ class Store:
             "nudged": list(s.get("nudged", [])),  # pair keys already Nudged
         }
 
+    SESSION_TTL = 7 * 24 * 3600
+
     def put_session(self, session_id, agent_id, state):
+        """Write this session's state and prune sessions not updated for SESSION_TTL. Call under the lock."""
         path = self._session_path(session_id)
         doc = self._read_json(path) or {}
         doc.setdefault("agents", {})[agent_id or "main"] = state
         doc["updated"] = now()
         self._write(path, json.dumps(doc, indent=2, sort_keys=True) + "\n")
+        folder = self._path("sessions")
+        for name in os.listdir(folder):
+            other = os.path.join(folder, name)
+            if other == path or not name.endswith(".json"):
+                continue
+            try:
+                updated = datetime.datetime.fromisoformat(self._read_json(other)["updated"]).timestamp()
+            except (ValueError, TypeError, KeyError, UnicodeDecodeError):
+                continue  # not readable session state: left as it is
+            if clock() - updated > self.SESSION_TTL:
+                os.unlink(other)
 
-    # Error log: one line per failure, capped at 1 MB (the oldest half is dropped at the cap).
+    # Error log: one line per failure, capped at 1 MB (the oldest half is dropped, again if still over).
 
     ERROR_LOG_CAP = 1024 * 1024
 
@@ -363,11 +412,11 @@ class Store:
                 text = f.read()
         except FileNotFoundError:
             text = ""
-        text += "%s %s\n" % (now(), " ".join(clean_text(message).split()))
-        if len(text.encode()) > self.ERROR_LOG_CAP:
-            lines = text.splitlines(True)
-            text = "".join(lines[len(lines) // 2:])
-        self._write(path, text)
+        text += "%s %s\n" % (now(), " ".join(clean_text(message).split())[:4096])  # one line never nears the cap
+        lines = text.splitlines(True)
+        while len(lines) > 1 and len("".join(lines).encode()) > self.ERROR_LOG_CAP:
+            lines = lines[len(lines) // 2:]
+        self._write(path, "".join(lines))
 
     # Detector in-flight lock: one file per Pair, live until the call timeout has passed.
 
@@ -439,11 +488,21 @@ def call_timeout():
         return 120.0
 
 
+def session_folder(cwd):
+    """The folder `claude -p` creates for cwd under <config>/projects even with --no-session-persistence:
+    the real path with every non-alphanumeric turned into '-' (the rule of bench/truce/run.py).
+    None when the name is too long, since Claude Code shortens those and we can't tell which is ours."""
+    config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+    name = re.sub(r"[^A-Za-z0-9]", "-", os.path.realpath(cwd))
+    return os.path.join(config, "projects", name) if len(name) <= 200 else None
+
+
 def run_claude(prompt):
     """Run one isolated `claude -p` call with the prompt on stdin; return its stdout.
 
     Isolated: the spec's flags, an empty temp folder as cwd, CLAUDECODE removed and
     TRUCE_INTERNAL=1 set, and a timeout (call_timeout). The command is TRUCE_CLAUDE (default `claude`).
+    The temp folder and the session folder the call created for it are removed afterwards.
     Raises ModelCallFailed."""
     command = os.environ.get("TRUCE_CLAUDE") or "claude"
     env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}
@@ -466,6 +525,9 @@ def run_claude(prompt):
             raise ModelCallFailed("claude exited %d: %s" % (proc.returncode, err.decode(errors="replace")[:300]))
         return out.decode(errors="replace")
     finally:
+        session = session_folder(cwd)
+        if session:
+            shutil.rmtree(session, ignore_errors=True)
         shutil.rmtree(cwd, ignore_errors=True)
 
 
@@ -694,7 +756,8 @@ def cmd_show(args):
         print("usage: truce.py show <a> <b>", file=sys.stderr)
         return 2
     st = store()
-    rec = st.get_record(*args)
+    with st.lock():
+        rec = st.get_record(*args)
     if rec is None:
         print("truce: no record for %s + %s" % tuple(sorted(args)), file=sys.stderr)
         return 1
@@ -710,8 +773,12 @@ def cmd_status(args):
         print("usage: truce.py status", file=sys.stderr)
         return 2
     cwd = os.getcwd()
-    out = {"pending": [], "stale": [], "unavailable": 0, "bridges": 0, "allows": 0}
-    for rec in store().all_records():
+    out = {"pending": [], "stale": [], "missing_bridges": [], "corrupt": [], "unavailable": 0, "bridges": 0, "allows": 0}
+    st = store()
+    with st.lock():
+        records = st.all_records()
+        out["corrupt"] = st.corrupt_files()
+    for rec in records:
         a, b = rec["skills"]
         state = rec.get("state")
         out["bridges"] += state == "bridged"
@@ -725,6 +792,8 @@ def cmd_status(args):
         hashes = {n: skill_hash(r[1]) for n, r in zip((a, b), found)}
         if state == "clash" and rec.get("verdict_hashes") == hashes:  # an older Verdict is reset at the next load
             out["pending"].append({"skills": [a, b], "reason": rec.get("reason")})
+        elif state == "bridged" and not (st.get_bridge(a, b) or "").strip():  # corrupt: injects nothing
+            out["missing_bridges"].append({"skills": [a, b], "path": st.bridge_path(a, b)})
         elif state == "bridged" and rec.get("bridge_hashes") != hashes:
             out["stale"].append({"skills": [a, b], "lead": rec.get("lead")})
     json.dump(out, sys.stdout, indent=2)
