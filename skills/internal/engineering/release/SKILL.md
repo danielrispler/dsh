@@ -1,5 +1,5 @@
 ---
-name: release-next
+name: release
 description: Prepare this repo's next release as a Release PR, from what merged since the last release tag. Runs only when the user types it.
 disable-model-invocation: true
 ---
@@ -29,5 +29,5 @@ Read `docs/agents/release.md` at the repository's root. When it is absent, say "
 7. **Changelog.** Insert the agreed section as the doc's format says.
 8. **Docs.** Read each user-facing doc the doc names against the release, and list each sentence the release made wrong, quoted, with the PR that made it wrong, or one line "<doc>: no sentence contradicted". Leave the docs unedited; their wording is the user's.
 9. **Check** with the doc's command until green.
-10. **PR.** Commit as `Release <version>`, push, and open the PR titled `Release <version>`, its body holding the notes and the docs lists.
+10. **PR.** Commit as `Release <version>`, push, and open the PR titled `Release <version>`, its body holding the notes and the docs lists. When the default branch moves before the PR merges, rebuild the branch on it and redo from step 1, so the release holds every merged change and its notes.
 11. **Hand-off.** The last message gives the PR link, the doc's publish command for after the merge, and any further hand-off steps the doc names.
