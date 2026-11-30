@@ -219,6 +219,32 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(call["files"][".truce/seed/ab.md"], "alpha leads")
 
 
+    def test_arm_can_pass_extra_claude_args(self):
+        suite = {"arms": [{"id": "a", "skills": ["a"], "prompt": "{prompt}", "repeats": 1,
+                           "claude_args": ["--allowedTools", "Skill"]}],
+                 "cases": [{"id": "job-1", "prompt": "Go.", "files": {"a": os.path.join(SKILLS, "alpha")}}]}
+        with open(self.data, "w") as f:
+            json.dump(suite, f)
+        r = self.run_bench()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        (call,) = self.calls()
+        argv = call["argv"]
+        self.assertEqual(argv[argv.index("--allowedTools") + 1], "Skill")
+
+    def test_arm_is_skipped_for_a_case_that_lacks_its_files(self):
+        # A case with no "bridge" file (its Bridge is not generated yet) runs only the arms it can.
+        suite = {"arms": [{"id": "a", "skills": ["a"], "prompt": "{prompt}", "repeats": 1},
+                          {"id": "bridge", "skills": ["a"], "prompt": "{prompt}", "repeats": 1,
+                           "copy": {"data": "bridge"}}],
+                 "cases": [{"id": "job-1", "prompt": "Go.", "files": {"a": os.path.join(SKILLS, "alpha")}}]}
+        with open(self.data, "w") as f:
+            json.dump(suite, f)
+        r = self.run_bench()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(set(self.checkpoints()), {("job-1", "a", 0)})
+        self.assertIn("complete", r.stdout)
+
+
     def test_run_with_no_result_saves_no_checkpoint_and_is_retried(self):
         r = self.run_bench(STUB_FAIL_AT="1")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)

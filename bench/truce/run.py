@@ -10,8 +10,9 @@ A suite is plain data, paths relative to the suite file:
               "plugin_dir": "...", "env": {"CI": "1", "X": "{run_dir}/data"},
               "copy": {"data/seed.md": "bridge"}}]}
 "skills" installs case files as project-local skills, "copy" places case files in the
-run folder, and "{a}" in a prompt is the folder name of case file "a". plugin_dir, env
-and copy are optional.
+run folder, and "{a}" in a prompt is the folder name of case file "a". plugin_dir, env,
+copy and claude_args (extra `claude` arguments) are optional. An arm is skipped for a case
+that lacks a file the arm's skills or copy name.
 
 Each (case, arm, repeat) runs once, in its own temp folder, and is saved as one
 checkpoint, DIR/<suite>/<case>/<arm>/<repeat>.json; a re-run skips saved ones. Before
@@ -47,6 +48,8 @@ def plan(suite, smoke=False):
     """Every (case, arm, repeat); --smoke keeps only the first case, once per arm."""
     for case in suite["cases"][:1] if smoke else suite["cases"]:
         for arm in suite["arms"]:
+            if not set(arm.get("skills", []) + list(arm.get("copy", {}).values())) <= set(case["files"]):
+                continue  # the case lacks files this arm needs (e.g. its Bridge is not generated yet)
             for repeat in range(1 if smoke else arm["repeats"]):
                 yield case, arm, repeat
 
@@ -91,6 +94,7 @@ def run_in(run_dir, case, arm, repeat, model):
            "--setting-sources", "project,local", "--no-session-persistence"]
     if model:
         cmd += ["--model", model]
+    cmd += arm.get("claude_args", [])
     if arm.get("plugin_dir"):
         cmd += ["--plugin-dir", arm["plugin_dir"]]
     env = dict(os.environ)
