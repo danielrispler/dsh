@@ -659,20 +659,25 @@ def on_subagent_start(event):
     return _record_and_handle(event, skills)
 
 
-def _record_and_handle(event, skills):
+def on_compact(event):
+    """After compaction the Bridges have left context: re-handle every active Pair without Nudges."""
+    return _record_and_handle(event, {}, compacted=True)
+
+
+def _record_and_handle(event, skills, compacted=False):
     session_id, agent_id = event.get("session_id") or "", event.get("agent_id")
     st = store()
     with st.lock():
-        return _handle_active_pairs(st, session_id, agent_id, skills)
+        return _handle_active_pairs(st, session_id, agent_id, skills, compacted)
 
 
-def _handle_active_pairs(st, session_id, agent_id, skills):
+def _handle_active_pairs(st, session_id, agent_id, skills, compacted=False):
     session = st.get_session(session_id, agent_id)
     session["skills"].update(skills)
     hashes = {n: skill_hash(p) for n, p in session["skills"].items()}
     active = sorted(n for n, h in hashes.items() if h)
     bridges, nudges = [], []
-    can_nudge = not os.environ.get("CI") and not agent_id
+    can_nudge = not os.environ.get("CI") and not agent_id and not compacted
     for i, a in enumerate(active):
         for b in active[i + 1:]:
             key = pair_key(a, b)
@@ -693,8 +698,8 @@ def _handle_active_pairs(st, session_id, agent_id, skills):
                                   % (a, b, rec.get("reason") or "Clash"))
                     session["nudged"].append(key)
                 continue
-            if rec["state"] != "bridged" or key in session["injected"]:
-                continue
+            if rec["state"] != "bridged" or (key in session["injected"] and not compacted):
+                continue  # after compaction the Bridge is no longer in context, so it is injected again
             if rec.get("bridge_hashes") != {a: hashes[a], b: hashes[b]}:
                 stale_key = "stale:" + key  # Stale: not injected; Nudged once per session
                 if can_nudge and stale_key not in session["nudged"]:
@@ -705,7 +710,8 @@ def _handle_active_pairs(st, session_id, agent_id, skills):
             text = st.get_bridge(a, b)
             if text and text.strip():
                 bridges.append(text.strip())
-                session["injected"].append(key)
+                if key not in session["injected"]:
+                    session["injected"].append(key)
     st.put_session(session_id, agent_id, session)
     return bridges, nudges
 
@@ -716,6 +722,8 @@ def cmd_hook(_args):
     event = json.load(sys.stdin)
     if event.get("hook_event_name") == "SubagentStart":
         bridges, nudges = on_subagent_start(event)
+    elif event.get("hook_event_name") == "SessionStart":
+        bridges, nudges = on_compact(event) if event.get("source") == "compact" else ([], [])
     else:
         resolved = resolve_event(event)
         bridges, nudges = on_skill_load(event, resolved) if resolved else ([], [])
