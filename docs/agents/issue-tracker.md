@@ -1,38 +1,47 @@
-# Issue tracker: local Markdown
+# Issue tracker: GitHub
 
-Specs and tickets for this repo live as Markdown files under `docs/<feature>/`.
+Tickets for this repo live as GitHub issues; use the `gh` CLI for all operations. Specs stay in the repo as `docs/<feature>/SPEC.md`, beside the feature's glossary and ADRs.
 
-## Layout
+## Conventions
 
-- The spec is `docs/<feature>/SPEC.md`.
-- Tickets are one file each at `docs/<feature>/tickets/<NN>-<slug>.md`, numbered from `01`.
-- Each ticket has a `**Blocked by:**` line (ticket numbers, or `None`), a `**Status:**` line, its acceptance criteria as checkboxes, and a `- **Route:**` line ([`ticket-routing`](../../skills/in-progress/ticket-routing/SKILL.md)).
-- Status is one of `ready-for-agent`, `needs-human` (a ticket only the user can do), `claimed`, `done`.
-- Notes, findings and the resolution append under a `## Comments` heading at the bottom of the file.
+- **Create an issue**: `gh issue create --title "..." --body-file <file> --label <feature> --label <status>`.
+- **Read an issue**: `gh issue view <number> --json number,title,body,labels,assignees,comments`.
+- **List issues**: `gh issue list --state open --label <feature> --json number,title,labels,assignees`.
+- **Comment**: `gh issue comment <number> --body "..."`.
+- **Labels**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`.
+- **Close**: `gh issue close <number> --comment "..."`.
+
+Infer the repo from `git remote -v`; `gh` does this inside a clone. GitHub shares one number space across issues and PRs, so a bare `#42` may be either.
+
+## Tickets
+
+- **Body**: `## What to build`, a link to the spec, `## Acceptance criteria` as checkboxes, and `## Route` holding the `- **Route:**` line ([`ticket-routing`](../../skills/in-progress/ticket-routing/SKILL.md)).
+- **Labels**: the feature's name (e.g. `truce`), plus one status label from [triage-labels.md](./triage-labels.md): `ready-for-agent`, or `ready-for-human` for a ticket only the user can do.
+- **Blocking**: GitHub's native issue dependencies: `gh api --method POST repos/<owner>/<repo>/issues/<n>/dependencies/blocked_by -F issue_id=<blocker-db-id>`, where the database id comes from `gh api repos/<owner>/<repo>/issues/<blocker> --jq .id` (not the `#number`). Create tickets in dependency order so blockers exist first.
 
 ## Publish
 
-When a skill says "publish to the issue tracker", write the files above. Replacing an existing ticket set needs the user's approval of the new breakdown first.
+When a skill says "publish to the issue tracker", create the issues above. Replacing an existing ticket set needs the user's approval of the new breakdown first.
 
 ## Read, frontier and claim
 
-- **Read**: open the ticket file; the user passes its number or path.
-- **Frontier**: tickets whose status is `ready-for-agent` and whose every blocker is `done`. First by number wins.
-- **Claim**: set `Status: claimed` and save before any work.
+- **Read**: `gh issue view`; the user passes the number.
+- **Frontier**: open issues with the feature label and `ready-for-agent`, no assignee, and no open blocker (`gh api repos/<owner>/<repo>/issues/<n> --jq .issue_dependencies_summary.blocked_by` is `0`). Lowest number wins.
+- **Claim**: `gh issue edit <n> --add-assignee @me` before any work.
 
 ## Implementing a spec
 
 `/implement-spec` runs a spec's tickets by these rules; where the installed skill differs, follow this section.
 
 - **Integration branch.** Name it `issue-<feature>`, cut from `main`, and push it when created. Merge `origin/main` into it at the start of each pass.
-- **Routing.** Spawn every implementer by its ticket's route, by `ticket-routing`. A `needs-human` ticket goes to the user; its dependents wait until the user says it is done.
+- **Routing.** Spawn every implementer by its ticket's route, by `ticket-routing`. A `ready-for-human` ticket goes to the user; its dependents wait until the user says it is done and it is closed.
 - **Before spawning.** Spawn a ticket's implementer only once its blockers are merged into the integration branch, as the branch's `git log` shows. First refresh the ticket against the branch: paths it names that moved or were renamed.
 - **Worktrees.** Each implementer works in its own worktree on its own branch, cut from the integration branch's tip, and builds there; it never shares build or cache output with another worktree.
-- **Brief.** Every implementer and fix brief points at the ticket file and the spec, and includes: "Run each new test red, an assertion failure, not an import failure, before writing its fix."
+- **Brief.** Every implementer and fix brief points at the issue and the spec, and includes: "Run each new test red, an assertion failure, not an import failure, before writing its fix."
 - **Checks.** A ticket is green when `node test.js` and the checks its acceptance criteria name all pass in its worktree.
 - **Merges.** Merge tickets into the integration branch one at a time, re-running the checks on the merged result.
-- **Unmet criteria.** A criterion that stays unmet moves to a new follow-up ticket, linked from the original, before the original is marked `done`.
+- **Unmet criteria.** A criterion that stays unmet moves to a new follow-up issue, linked from the original, before the original is closed.
 - **Blocked commands.** An implementer that hits a command auto mode blocks reports the command and stops; pass it to the user, and resume the implementer once they have run or allowed it.
-- **Resolve.** Tick the criteria, append the resolution and the `Route outcome:` line under `## Comments`, and set `Status: done`, in the commit that merges the ticket.
-- **Final review.** Once every ticket is done, run `/code-review` on the integration branch; the implementer that fixes its findings runs on the `strong` tier.
+- **Resolve.** Once the ticket is merged into the integration branch, tick its criteria in the issue body, then close it with a comment holding the resolution, the merge commit and the `Route outcome:` line.
+- **Final review.** Once every ticket is closed, run `/code-review` on the integration branch; the implementer that fixes its findings runs on the `strong` tier.
 - **Finish with a PR.** Push the branch and open a PR against `main`, its body written with `$pr`. Merge only when the user asks.
