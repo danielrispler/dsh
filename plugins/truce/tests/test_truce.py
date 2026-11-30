@@ -74,6 +74,50 @@ class Fixture:
         path.write_text(text if text is not None else "---\nname: %s\n---\nRules of %s.\n" % (name, name))
         return path
 
+    def plugin(self, name, skills=(), market="mkt", version="1.0.0", enabled=True, scope="user", project_path=None,
+               settings=None):
+        """An installed plugin in the fixture HOME's plugin cache; returns its installPath."""
+        install = self.home / ".claude" / "plugins" / "cache" / market / name / version
+        for skill in skills:
+            self._skill(install / "skills", skill, None)
+        key = "%s@%s" % (name, market)
+        entry = {"scope": scope, "installPath": str(install), "version": version}
+        if project_path:
+            entry["projectPath"] = str(project_path)
+        listing = self.home / ".claude" / "plugins" / "installed_plugins.json"
+        doc = json.loads(listing.read_text()) if listing.exists() else {"version": 2, "plugins": {}}
+        doc["plugins"].setdefault(key, []).append(entry)
+        listing.parent.mkdir(parents=True, exist_ok=True)
+        listing.write_text(json.dumps(doc))
+        if settings is not False:
+            self.settings(settings or self.home / ".claude" / "settings.json", {key: enabled})
+        return install
+
+    @staticmethod
+    def settings(path, flags):
+        path = Path(path)
+        doc = json.loads(path.read_text()) if path.exists() else {}
+        doc.setdefault("enabledPlugins", {}).update(flags)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(doc))
+
+    @staticmethod
+    def agent(root, name, skills=()):
+        """An agent definition `<root>/<name>.md` whose frontmatter preloads `skills`."""
+        root = Path(root)
+        root.mkdir(parents=True, exist_ok=True)
+        lines = ["---", "name: %s" % name, "description: test agent"]
+        if skills:
+            lines += ["skills:"] + ["  - %s" % s for s in skills]
+        (root / (name + ".md")).write_text("\n".join(lines + ["---", "You are %s." % name, ""]))
+
+    def personal_agent(self, name, skills=()):
+        self.agent(self.home / ".claude" / "agents", name, skills)
+
+    def subagent_start(self, agent_type, agent_id="agent-1", session="sess-1", **extra_env):
+        return self.hook({"hook_event_name": "SubagentStart", "session_id": session,
+                          "agent_type": agent_type, "agent_id": agent_id}, **extra_env)
+
     def env(self, **extra):
         env = {k: v for k, v in os.environ.items() if k not in ("TRUCE_INTERNAL", "CI", "CLAUDE_PLUGIN_DATA")}
         env["HOME"] = str(self.home)
@@ -109,6 +153,30 @@ class Fixture:
             return None
         out = json.loads(p.stdout)
         return out["hookSpecificOutput"]["additionalContext"]
+
+    def hook(self, event, **extra_env):
+        """Feed any hook event; return the injected context, or None if the hook printed nothing."""
+        base = {"session_id": "sess-1", "transcript_path": "/tmp/t.jsonl", "cwd": str(self.cwd)}
+        base.update(event)
+        p = self.run(["hook"], json.dumps(base), **extra_env)
+        if p.returncode != 0:
+            raise AssertionError("hook failed: %s" % p.stderr)
+        if not p.stdout.strip():
+            return None
+        out = json.loads(p.stdout)["hookSpecificOutput"]
+        self.last_event_name = out["hookEventName"]
+        return out["additionalContext"]
+
+    def type_command(self, name, **base):
+        """The user types /<name>: UserPromptExpansion, as captured in docs/truce/hook-payloads.md."""
+        return self.hook({"hook_event_name": "UserPromptExpansion", "prompt": "/" + name,
+                          "expansion_type": "slash_command", "command_name": name, "command_args": "",
+                          "command_source": "projectSettings", **base})
+
+    def read(self, path, **base):
+        """Claude reads a file: PreToolUse for Read, as captured in docs/truce/hook-payloads.md."""
+        return self.hook({"hook_event_name": "PreToolUse", "tool_name": "Read",
+                          "tool_input": {"file_path": str(path)}, "tool_use_id": "toolu_2", **base})
 
     def approve(self, a, b, lead, text):
         return self.run(["approve", a, b, "--lead", lead], text)
@@ -307,6 +375,197 @@ class TruceTest(unittest.TestCase):
         sha = lambda p: __import__("hashlib").sha256(p.read_bytes()).hexdigest()
         self.assertEqual(rec["bridge_hashes"], {"alpha": sha(alpha), "beta": sha(beta)})
         self.assertEqual(Path(rec["bridge_path"]).read_text(), "Beta leads.\n")
+
+    def test_typed_command_is_the_same_pair_as_a_skill_load(self):
+        self.f.personal_skill("alpha")
+        self.f.project_skill("beta")
+        self.f.approve("alpha", "beta", "alpha", "Alpha leads.\n")
+
+        self.assertIsNone(self.f.load("alpha"))
+        ctx = self.f.type_command("beta")
+        self.assertIn("Alpha leads.", ctx)
+        self.assertEqual(self.f.last_event_name, "UserPromptExpansion")
+        self.assertEqual(self.f.show("alpha", "beta")["state"], "bridged")
+
+    def test_typed_command_that_is_not_a_skill_is_ignored(self):
+        self.f.personal_skill("alpha")
+        self.f.approve("alpha", "alpha2", "alpha", "x\n")  # no such skill: nothing stored
+        self.assertIsNone(self.f.type_command("compact"))
+        self.assertIsNone(self.f.type_command("alpha2"))
+        self.assertFalse(self.f.data.exists())
+
+    def test_read_of_skill_md_is_the_same_pair_as_a_skill_load(self):
+        alpha = self.f.personal_skill("alpha")
+        beta = self.f.project_skill("beta")
+        self.f.approve("alpha", "beta", "alpha", "Alpha leads.\n")
+
+        self.assertIsNone(self.f.read(alpha))
+        self.assertIn("Alpha leads.", self.f.read(beta))
+        self.assertEqual(self.f.last_event_name, "PreToolUse")
+
+    def test_read_of_a_relative_skill_path_resolves_against_cwd(self):
+        self.f.personal_skill("alpha")
+        self.f.project_skill("beta")
+        self.f.approve("alpha", "beta", "alpha", "Alpha leads.\n")
+        self.f.load("alpha")
+        self.assertIn("Alpha leads.", self.f.read("../.claude/skills/beta/SKILL.md"))
+
+    def test_other_reads_are_ignored(self):
+        self.f.personal_skill("alpha")
+        beta = self.f.project_skill("beta")
+        self.f.approve("alpha", "beta", "alpha", "Alpha leads.\n")
+        self.f.load("alpha")
+        (self.f.repo / "notes.md").write_text("hi")
+        elsewhere = self.f.tmp / "other-repo" / ".claude" / "skills" / "beta"
+        elsewhere.mkdir(parents=True)
+        (elsewhere / "SKILL.md").write_text("an unrelated beta\n")
+        extra = beta.parent / "reference.md"
+        extra.write_text("supporting file")
+
+        for path in (self.f.repo / "notes.md", elsewhere / "SKILL.md", extra, beta.parent):
+            self.assertIsNone(self.f.read(path), path)
+        self.assertIn("Alpha leads.", self.f.read(beta))  # the real one still counts
+
+    def test_read_through_a_symlinked_personal_skill_counts(self):
+        self.f.project_skill("beta")
+        kept = self.f.tmp / "skills-repo" / "engineering" / "gamma-real"
+        kept.mkdir(parents=True)
+        (kept / "SKILL.md").write_text("---\nname: gamma\n---\nGamma rules.\n")
+        personal = self.f.home / ".claude" / "skills"
+        personal.mkdir(parents=True)
+        (personal / "gamma").symlink_to(kept)
+        self.f.approve("beta", "gamma", "beta", "Beta leads.\n")
+
+        self.f.load("beta")
+        self.assertIn("Beta leads.", self.f.read(kept / "SKILL.md"))  # via the link's target
+        self.assertEqual(self.f.show("beta", "gamma")["skills"], ["beta", "gamma"])
+
+    def test_plugin_skill_is_named_with_its_plugin_prefix(self):
+        self.f.plugin("plug", ["beta"])
+        self.f.personal_skill("alpha")
+        p = self.f.approve("alpha", "plug:beta", "alpha", "Alpha leads.\n")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(self.f.show("alpha", "plug:beta")["skills"], ["alpha", "plug:beta"])
+
+        for load in (lambda: self.f.load("plug:beta"), lambda: self.f.load("beta"),
+                     lambda: self.f.type_command("plug:beta"),
+                     lambda: self.f.read(self.f.home / ".claude/plugins/cache/mkt/plug/1.0.0/skills/beta/SKILL.md")):
+            self.f.cleanup()
+            self.setUp()
+            self.f.plugin("plug", ["beta"])
+            self.f.personal_skill("alpha")
+            self.f.approve("alpha", "plug:beta", "alpha", "Alpha leads.\n")
+            self.f.load("alpha")
+            self.assertIn("Alpha leads.", load())
+
+    def test_plugin_skill_ignored_when_disabled_or_not_the_installed_version(self):
+        self.f.personal_skill("alpha")
+        self.f.plugin("off", ["beta"], enabled=False)
+        old = self.f.home / ".claude/plugins/cache/mkt/vers/0.9.0/skills/old"
+        old.mkdir(parents=True)
+        (old / "SKILL.md").write_text("old version\n")
+        self.f.plugin("vers", ["new"], version="1.0.0")
+        self.f.plugin("unlisted", ["ghost"], settings=False)
+
+        for name in ("off:beta", "beta", "vers:old", "old", "unlisted:ghost"):
+            self.assertIsNone(self.f.load(name), name)
+            self.assertIsNone(self.f.read(self.f.home / ".claude/plugins/cache/mkt" / (
+                {"off:beta": "off/1.0.0/skills/beta", "beta": "off/1.0.0/skills/beta",
+                 "vers:old": "vers/0.9.0/skills/old", "old": "vers/0.9.0/skills/old",
+                 "unlisted:ghost": "unlisted/1.0.0/skills/ghost"}[name]) / "SKILL.md"), name)
+        self.assertFalse(self.f.data.exists())
+        self.assertEqual(self.f.approve("alpha", "off:beta", "alpha", "x\n").returncode, 1)
+        self.assertEqual(self.f.approve("alpha", "vers:old", "alpha", "x\n").returncode, 1)
+        self.assertEqual(self.f.approve("alpha", "vers:new", "alpha", "x\n").returncode, 0)
+
+    def test_project_settings_override_user_settings_for_plugins(self):
+        self.f.plugin("plug", ["beta"])  # enabled for the user
+        self.f.settings(self.f.repo / ".claude" / "settings.local.json", {"plug@mkt": False})
+        self.assertEqual(self.f.approve("beta", "beta", "beta", "x\n").returncode, 1)
+        self.f.personal_skill("alpha")
+        self.assertEqual(self.f.approve("alpha", "plug:beta", "alpha", "x\n").returncode, 1)
+
+    def test_project_scope_plugin_entry_counts_only_inside_its_project(self):
+        self.f.plugin("plug", ["beta"], scope="project", project_path=self.f.tmp / "elsewhere")
+        self.f.personal_skill("alpha")
+        self.assertEqual(self.f.approve("alpha", "plug:beta", "alpha", "x\n").returncode, 1)
+        self.f.plugin("mine", ["beta"], scope="project", project_path=self.f.repo)
+        self.assertEqual(self.f.approve("alpha", "mine:beta", "alpha", "x\n").returncode, 0)
+
+    def test_managed_skills_resolve_and_win_over_personal(self):
+        managed = self.f.tmp / "managed"
+        self.f._skill(managed / ".claude" / "skills", "alpha", "---\nname: alpha\n---\nManaged alpha.\n")
+        self.f.personal_skill("alpha")
+        self.f.personal_skill("beta")
+        env = {"TRUCE_MANAGED_DIR": str(managed)}
+        p = self.f.run(["approve", "alpha", "beta", "--lead", "alpha"], "Alpha leads.\n", **env)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        sha = lambda p: __import__("hashlib").sha256(p.read_bytes()).hexdigest()
+        self.assertEqual(self.f.show("alpha", "beta")["bridge_hashes"]["alpha"],
+                         sha(managed / ".claude/skills/alpha/SKILL.md"))
+        self.f.load("beta", **env)
+        self.assertIn("Alpha leads.", self.f.load("alpha", **env))
+
+    def test_read_prefilter_never_starts_python_for_ordinary_reads(self):
+        hooks = json.loads((CORE.parents[1] / "hooks" / "hooks.json").read_text())["hooks"]["PreToolUse"]
+        commands = [h["command"] for e in hooks if e["matcher"] == "Read" for h in e["hooks"]]
+        self.assertEqual(len(commands), 1)
+        spy = self.f.tmp / "bin"
+        spy.mkdir()
+        log = self.f.tmp / "python-ran"
+        (spy / "python3").write_text("#!/bin/sh\necho ran >> '%s'\ncat > /dev/null\n" % log)
+        (spy / "python3").chmod(0o755)
+
+        def run_hook(path):
+            event = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Read", "cwd": str(self.f.cwd),
+                                "tool_input": {"file_path": str(path)}})
+            env = self.f.env(PATH="%s:%s" % (spy, os.environ["PATH"]), CLAUDE_PLUGIN_ROOT=str(CORE.parents[1]))
+            return subprocess.run(["sh", "-c", commands[0]], input=event, capture_output=True, text=True, env=env)
+
+        for path in ("/etc/hosts", "/repo/src/main.py", "/repo/SKILL.md.bak", "/repo/docs/skill.md", "/repo/NOT-SKILL.md"):
+            p = run_hook(path)
+            self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertFalse(log.exists(), "python ran for an ordinary read")
+        run_hook("/repo/.claude/skills/x/SKILL.md")
+        self.assertTrue(log.exists(), "python did not run for a SKILL.md read")
+
+    def test_subagent_preloading_a_bridged_pair_gets_the_bridge_once(self):
+        self.f.personal_skill("alpha")
+        self.f.personal_skill("beta")
+        self.f.approve("alpha", "beta", "beta", "Beta leads.\n")
+        self.f.personal_agent("worker", skills=["alpha", "beta"])
+
+        self.assertIn("Beta leads.", self.f.subagent_start("worker"))
+        self.assertEqual(self.f.last_event_name, "SubagentStart")
+        self.assertIsNone(self.f.subagent_start("worker"))
+        # the main session's once-per-session state is unaffected
+        self.f.load("alpha")
+        self.assertIn("Beta leads.", self.f.load("beta"))
+
+    def test_built_in_agents_do_nothing(self):
+        self.f.personal_skill("alpha")
+        self.f.personal_skill("beta")
+        self.f.approve("alpha", "beta", "beta", "Beta leads.\n")
+        for agent_type in ("general-purpose", "Explore", "Plan"):
+            self.assertIsNone(self.f.subagent_start(agent_type, agent_id="a-" + agent_type))
+        self.assertFalse((self.f.data / "sessions").exists())
+
+    def test_plugin_agent_is_resolved_with_its_plugin_prefix(self):
+        install = self.f.plugin("plug", skills=["gamma"])
+        self.f.personal_skill("alpha")
+        self.f.agent(install / "agents", "pagent", skills=["alpha", "plug:gamma"])
+        self.f.approve("alpha", "plug:gamma", "alpha", "Alpha leads over gamma.\n")
+
+        self.assertIn("Alpha leads over gamma.", self.f.subagent_start("plug:pagent"))
+
+    def test_hooks_json_registers_the_read_and_command_hooks(self):
+        hooks = json.loads((CORE.parents[1] / "hooks" / "hooks.json").read_text())["hooks"]
+        self.assertEqual(sorted(e["matcher"] for e in hooks["PreToolUse"]), ["Read", "Skill"])
+        self.assertIn("UserPromptExpansion", hooks)
+
+    def test_hooks_json_registers_subagent_start(self):
+        hooks = json.loads((CORE.parents[1] / "hooks" / "hooks.json").read_text())["hooks"]
+        self.assertIn("SubagentStart", hooks)
 
 
 class DetectorTest(unittest.TestCase):
