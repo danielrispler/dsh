@@ -98,8 +98,10 @@ def plugin_copy(run_dir, arm):
     reaches the hooks; the hooks' own command line is the only place that can set it."""
     dest = os.path.join(run_dir, "plugin")
     shutil.copytree(arm["plugin_dir"], dest)
-    prefix = "env " + " ".join("%s=%s" % (k, shlex.quote(v.format(run_dir=run_dir)))
-                               for k, v in arm["plugin_env"].items()) + " "
+    # export, not `env K=V`: a compound hook command (`input=$(cat); case ...`) needs the
+    # variables set for every part of it, not only its first word.
+    prefix = "".join("export %s=%s; " % (k, shlex.quote(v.format(run_dir=run_dir)))
+                     for k, v in arm["plugin_env"].items())
     path = os.path.join(dest, "hooks", "hooks.json")
     with open(path) as f:
         config = json.load(f)
@@ -148,6 +150,10 @@ def run_in(run_dir, case, arm, repeat, model):
     if result is None or "total_cost_usd" not in result:
         print("failed: %s/%s/%d: exit %d, no result: %s" % (
             case["id"], arm["id"], repeat, proc.returncode, proc.stderr.strip()[-500:]))
+        return None
+    if result.get("is_error"):  # e.g. a 500 or 529 API error: not a completed run to score
+        print("failed: %s/%s/%d: error result: %s" % (
+            case["id"], arm["id"], repeat, str(result.get("result", ""))[:200]))
         return None
     return {
         "case": case["id"],

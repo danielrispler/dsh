@@ -1053,6 +1053,18 @@ class CompactTest(unittest.TestCase):
         self.assertEqual(out["hookSpecificOutput"]["additionalContext"], "Alpha-gamma bridge.")
         self.assertNotIn("systemMessage", out)
 
+    def test_a_bridge_stale_at_compaction_is_injected_again_once_the_edit_is_undone(self):
+        original = self.f.personal_skill("alpha").read_text()
+        self.f.personal_skill("beta")
+        self.f.approve("alpha", "beta", "alpha", "Alpha leads.\n")
+        self.f.load("alpha")
+        self.assertIn("Alpha leads.", self.f.load("beta"))
+        self.f.personal_skill("alpha", "---\nname: alpha\n---\nEdited rules.\n")
+        self.assertIsNone(self.compact())  # Stale: compaction drops it and does not inject it
+
+        self.f.personal_skill("alpha", original)
+        self.assertIn("Alpha leads.", self.f.load("alpha") or "")
+
     def test_hooks_json_registers_session_start_on_compact(self):
         hooks = json.loads((CORE.parents[1] / "hooks" / "hooks.json").read_text())["hooks"]
         self.assertIn("SessionStart", hooks)
@@ -1116,6 +1128,7 @@ class StateCommandsTest(unittest.TestCase):
         shutil.rmtree(self.f.home / ".claude" / "skills" / "gamma")
         st = self.status()
         self.assertEqual((st["pending"], st["stale"], st["unavailable"]), ([], [], 2))
+        self.assertEqual(st["bridge_files"], [])  # no names or paths of Pairs from elsewhere
 
     def test_allowed_pairs_are_counted_and_not_listed(self):
         self.clash("alpha", "beta")
@@ -1214,6 +1227,21 @@ class CorruptStateTest(unittest.TestCase):
         os.remove(moved)
         self.assertEqual(self.status()["corrupt"], [])
         self.assertEqual(len(self.f.error_lines()), 1)
+
+    def test_a_corrupt_session_file_reads_as_empty_state_and_logs_one_line(self):
+        self.f.approve("alpha", "beta", "alpha", "alpha leads.\n")
+        (self.f.data / "sessions").mkdir(parents=True)
+        (self.f.data / "sessions" / "sess-1.json").write_text("{corrupt")
+        self.f.load("alpha")
+        self.assertIn("alpha leads.", self.f.load("beta"))
+        self.assertIsNone(self.f.load("beta"))  # the session state written since is used
+        [line] = self.f.error_lines()
+        self.assertIn("sess-1", line)
+
+    def test_malformed_hook_input_exits_cleanly_without_a_traceback(self):
+        for stdin in ("", "{not json", "[]"):
+            p = self.f.run(["hook"], stdin)
+            self.assertEqual((p.returncode, p.stdout, p.stderr), (0, "", ""), stdin)
 
     def test_missing_or_empty_bridge_file_is_reported_not_injected(self):
         for i, damage in enumerate((lambda p: p.unlink(), lambda p: p.write_text(" \n"))):

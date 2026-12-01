@@ -63,6 +63,21 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(rep["spike"]["bridge"]["tokens"], {"uncached": 110, "cached": 2000})
         self.assertEqual(rep["spike"]["bridge"]["delta"], {"uncached": 0, "cached": 1000})
 
+    def test_a_leadless_arm_takes_the_lead_with_the_higher_compliance_not_more_passed_rules(self):
+        # test-driven-development (A) + prototype (B). This run passes every non-contradictory
+        # rule and no contradictory one: 4 of 6 scorable under Lead A, 4 of 5 under Lead B.
+        case = "test-driven-development+prototype"
+        test_write = [
+            {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "toolu_t", "name": "Write",
+                "input": {"file_path": "/tmp/truce-bench-sample/project/tests/test_orders.py", "content": "x"}}]}},
+            {"type": "user", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": "toolu_t", "content": "ok", "is_error": False}]}}]
+        self.put("real_pairs", checkpoint(sample(case, "test-driven-development:run-the-suite", "pass"),
+                                          case, "pair", 0, test_write))
+        pair = self.report()["real_pairs"]["other"]["pair"]
+        self.assertEqual(pair["scorable_per_run"], 5)
+        self.assertEqual(pair["compliance"], 80.0)
+
     def test_detector_precision_and_recall_come_from_the_recorded_results(self):
         self.assertEqual(self.report()["detector"],
                          {"n": 56, "precision": 0.84, "recall": 1.0})

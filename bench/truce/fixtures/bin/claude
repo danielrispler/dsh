@@ -8,7 +8,8 @@ hangs forever on the call whose 0-based index is $STUB_HANG_AT, and exits 1
 with no result on the call whose index is $STUB_FAIL_AT, and returns a
 usage-limit error result on the call whose index is $STUB_LIMIT_AT, and a
 non-usage error result that mentions a limit (a 400 context-limit error) on the
-call whose index is $STUB_ERROR_AT.
+call whose index is $STUB_ERROR_AT. Every transcript carries a tool_result with
+is_error, as real ones often do.
 """
 import json
 import os
@@ -59,6 +60,8 @@ if error:
 for event in [
     {"type": "system", "subtype": "init", "cwd": cwd},
     {"type": "assistant", "message": {"content": [{"type": "text", "text": "done"}]}},
+    {"type": "user", "message": {"content": [
+        {"type": "tool_result", "tool_use_id": "t1", "is_error": True, "content": "no such file"}]}},
     result,
 ]:
     print(json.dumps(event), flush=True)

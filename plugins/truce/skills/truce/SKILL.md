@@ -12,7 +12,7 @@ Arguments: `$ARGUMENTS`
 
 ## No arguments: review
 
-1. Run `truce status`. It prints JSON: `pending` (Clashes, each `skills` and `reason`), `stale` (Bridges whose skill changed, each `skills` and `lead`), `missing_bridges` (bridged Pairs whose Bridge file is missing or empty, each `skills` and `path`), `corrupt` (paths of unreadable records truce moved aside), `unavailable`, `bridges`, `allows`, `bridge_files` (each approved Bridge: `skills`, `path`, `tokens`, `over_cap`).
+1. Run `truce status`. It prints JSON: `pending` (Clashes, each `skills` and `reason`), `stale` (Bridges whose skill changed, each `skills` and `lead`), `missing_bridges` (bridged Pairs whose Bridge file is missing or empty, each `skills` and `path`), `corrupt` (paths of unreadable records truce moved aside), `unavailable`, `bridges`, `allows`, `bridge_files` (each approved Bridge whose skills are available here: `skills`, `path`, `tokens`, `over_cap`).
 2. Print each `pending` Pair as `<a> + <b>: <reason>`, then each `stale` Pair as `<a> + <b>: Stale, a skill changed since approval`, then each `missing_bridges` Pair as `<a> + <b>: Bridge file missing or empty at <path>, nothing is injected; run /truce <a> <b> to redraft it`.
 3. For each `corrupt` path print `Unreadable record moved aside: <path>. The Pair will be checked again; delete the file to clear this notice.`
 4. When `unavailable` is above 0, print `N Pairs use skills not available here`.

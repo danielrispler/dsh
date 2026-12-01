@@ -107,10 +107,13 @@ def summarize(runs, arm, scorer):
     if kind == "led":
         leads = {c["id"]: scorer.lead(c) for c, _ in runs}
     elif kind == "leadless":
+        def compliance(case, mine, lead):  # pooled passed / scorable, as the spec scores it
+            scores = [x for cp in mine for x in scorer.per_skill(case, cp, lead).values()]
+            total = sum(t for _, t in scores)
+            return sum(p for p, _ in scores) / total if total else -1
         for case, _ in runs:
             mine = [cp for c, cp in runs if c["id"] == case["id"]]
-            leads[case["id"]] = max("AB", key=lambda l: sum(
-                p for cp in mine for p, _ in scorer.per_skill(case, cp, l).values()))
+            leads[case["id"]] = max("AB", key=lambda l: compliance(case, mine, l))
     rows = []  # (passed, total, class or None, loaded names)
     for case, cp in runs:
         if kind == "alone":

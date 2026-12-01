@@ -268,10 +268,37 @@ class RunnerTest(unittest.TestCase):
         self.assertTrue(copy.startswith(call["cwd"]), "the plugin copy lives in the run folder")
         command = json.loads(call["files"][os.path.relpath(copy, call["cwd"]) + "/hooks/hooks.json"]
                              )["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
-        self.assertEqual(command, "env CLAUDE_PLUGIN_DATA='%s/truce data' python3 \"${CLAUDE_PLUGIN_ROOT}/core/x.py\" hook"
+        self.assertEqual(command, "export CLAUDE_PLUGIN_DATA='%s/truce data'; python3 \"${CLAUDE_PLUGIN_ROOT}/core/x.py\" hook"
                          % call["cwd"])
         with open(os.path.join(plugin, "hooks", "hooks.json")) as f:
             self.assertEqual(json.load(f), hooks)
+
+    def test_plugin_copy_keeps_the_compound_read_hook_reaching_truce(self):
+        # The real Read hook is a compound shell command (input=$(cat); case ...); the env
+        # prefix must still reach truce.py on a SKILL.md Read.
+        import run
+        run_dir = os.path.join(self.tmp, "run")
+        os.makedirs(run_dir)
+        arm = {"plugin_dir": os.path.join(HERE, "..", "..", "plugins", "truce"),
+               "plugin_env": {"CLAUDE_PLUGIN_DATA": "{run_dir}/truce data"}}
+        dest = run.plugin_copy(run_dir, arm)
+        record = os.path.join(self.tmp, "invoked.json")
+        with open(os.path.join(dest, "core", "truce.py"), "w") as f:
+            f.write("import json, os, sys\n"
+                    "json.dump({'argv': sys.argv[1:], 'stdin': sys.stdin.read(),"
+                    " 'data': os.environ.get('CLAUDE_PLUGIN_DATA')}, open(%r, 'w'))\n" % record)
+        with open(os.path.join(dest, "hooks", "hooks.json")) as f:
+            (command,) = [h["command"] for m in json.load(f)["hooks"]["PreToolUse"]
+                          if m["matcher"] == "Read" for h in m["hooks"]]
+        payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Read",
+                              "tool_input": {"file_path": "/p/.claude/skills/alpha/SKILL.md"}})
+        r = subprocess.run(["sh", "-c", command], input=payload, capture_output=True, text=True,
+                           env=dict(os.environ, CLAUDE_PLUGIN_ROOT=dest), timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(os.path.exists(record), "truce.py was not invoked: " + r.stderr)
+        with open(record) as f:
+            self.assertEqual(json.load(f), {"argv": ["hook"], "stdin": payload,
+                                            "data": os.path.join(run_dir, "truce data")})
 
     def test_run_with_no_result_saves_no_checkpoint_and_is_retried(self):
         r = self.run_bench(STUB_FAIL_AT="1")
@@ -296,11 +323,21 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(set(self.checkpoints()), ALL_RUNS)
         self.assertEqual(len(self.calls()), 7)
 
-    def test_an_error_result_that_only_mentions_a_limit_is_not_a_usage_limit(self):
+    def test_an_error_result_that_is_not_a_usage_limit_saves_no_checkpoint_and_is_retried(self):
+        # A 400 that mentions a limit is not a usage limit: the run goes on, but the errored
+        # call is a failure, not a completed run to score. (Every stub transcript also carries a
+        # tool_result with is_error, which must not count.)
         r = self.run_bench(STUB_ERROR_AT="1")
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertNotIn("usage limit", r.stdout)
+        self.assertIn("failed", r.stdout)
         self.assertEqual(len(self.calls()), 6)
+        self.assertEqual(len(self.checkpoints()), 5)
+
+        r = self.run_bench()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(set(self.checkpoints()), ALL_RUNS)
+        self.assertEqual(len(self.calls()), 7)
 
 
 if __name__ == "__main__":

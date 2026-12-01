@@ -375,8 +375,20 @@ class Store:
     def _session_path(self, session_id):
         return self._path("sessions", quote(session_id, safe="-_.") + ".json")
 
+    def _session_doc(self, session_id, log=False):
+        """The session file's content; a corrupt one reads as empty (logged when log is set). Call under the lock."""
+        path = self._session_path(session_id)
+        try:
+            doc = self._read_json(path)
+            why = None if doc is None or isinstance(doc, dict) else "not an object"
+        except (ValueError, UnicodeDecodeError) as e:
+            doc, why = None, "not JSON (%s)" % e
+        if why and log:
+            self.log_error("corrupt session state %s read as empty: %s" % (os.path.basename(path), why))
+        return doc if isinstance(doc, dict) else {}
+
     def get_session(self, session_id, agent_id):
-        doc = self._read_json(self._session_path(session_id)) or {}
+        doc = self._session_doc(session_id, log=True)
         s = doc.get("agents", {}).get(agent_id or "main", {})
         return {
             "skills": dict(s.get("skills", {})),  # canonical name -> SKILL.md path
@@ -389,7 +401,7 @@ class Store:
     def put_session(self, session_id, agent_id, state):
         """Write this session's state and prune sessions not updated for SESSION_TTL. Call under the lock."""
         path = self._session_path(session_id)
-        doc = self._read_json(path) or {}
+        doc = self._session_doc(session_id)  # get_session already logged a corrupt one
         doc.setdefault("agents", {})[agent_id or "main"] = state
         doc["updated"] = now()
         self._write(path, json.dumps(doc, indent=2, sort_keys=True) + "\n")
@@ -774,6 +786,8 @@ def _record_and_handle(event, skills, compacted=False):
 def _handle_active_pairs(st, session_id, agent_id, skills, compacted=False):
     session = st.get_session(session_id, agent_id)
     session["skills"].update(skills)
+    if compacted:
+        session["injected"] = []  # compaction removed every Bridge from context; re-injected ones are added back
     hashes = {n: skill_hash(p) for n, p in session["skills"].items()}
     active = sorted(n for n, h in hashes.items() if h)
     bridges, nudges = [], []
@@ -814,11 +828,10 @@ def _handle_active_pairs(st, session_id, agent_id, skills, compacted=False):
                     nudges.append("truce: the Bridge for %s and %s is over the %d-token cap (%d tokens) but is still "
                                   "injected. Run /truce to see it." % (a, b, BRIDGE_CAP, bridge_tokens(text)))
                     session["nudged"].append(over_key)
-                if key in session["injected"] and not compacted:
-                    continue  # after compaction the Bridge is no longer in context, so it is injected again
+                if key in session["injected"]:
+                    continue
                 bridges.append(text.strip())
-                if key not in session["injected"]:
-                    session["injected"].append(key)
+                session["injected"].append(key)
     st.put_session(session_id, agent_id, session)
     return bridges, nudges
 
@@ -826,7 +839,12 @@ def _handle_active_pairs(st, session_id, agent_id, skills, compacted=False):
 def cmd_hook(_args):
     if os.environ.get("TRUCE_INTERNAL") == "1":
         return 0  # truce's own model calls must never trigger truce
-    event = json.load(sys.stdin)
+    try:
+        event = json.load(sys.stdin)
+    except ValueError:
+        return 0  # not a hook payload: nothing to act on
+    if not isinstance(event, dict):
+        return 0
     if event.get("hook_event_name") == "SubagentStart":
         bridges, nudges = on_subagent_start(event)
     elif event.get("hook_event_name") == "SessionStart":
@@ -1033,10 +1051,6 @@ def cmd_status(args):
         a, b = rec["skills"]
         state = rec.get("state")
         out["bridges"] += state == "bridged"
-        if state == "bridged":
-            tokens = bridge_tokens(st.get_bridge(a, b) or "")
-            out["bridge_files"].append({"skills": [a, b], "path": st.bridge_path(a, b), "tokens": tokens,
-                                        "over_cap": tokens > BRIDGE_CAP})
         out["allows"] += state == "allowed"
         if state not in ("clash", "bridged"):
             continue
@@ -1044,6 +1058,10 @@ def cmd_status(args):
         if not all(found):
             out["unavailable"] += 1
             continue
+        if state == "bridged":
+            tokens = bridge_tokens(st.get_bridge(a, b) or "")
+            out["bridge_files"].append({"skills": [a, b], "path": st.bridge_path(a, b), "tokens": tokens,
+                                        "over_cap": tokens > BRIDGE_CAP})
         hashes = {n: skill_hash(r[1]) for n, r in zip((a, b), found)}
         if state == "clash" and rec.get("verdict_hashes") == hashes:  # an older Verdict is reset at the next load
             out["pending"].append({"skills": [a, b], "reason": rec.get("reason")})
