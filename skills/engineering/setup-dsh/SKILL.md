@@ -1,6 +1,6 @@
 ---
 name: setup-dsh
-description: Configure this repo for the dsh skills that need per-repo settings (ship, release, explainer output folder). Run once per repo, or again to change a setting.
+description: Configure this repo for the dsh skills that need per-repo settings (ship-it, release, explainer output folder). Run once per repo, or again to change a setting.
 disable-model-invocation: true
 ---
 
@@ -10,7 +10,7 @@ Write the per-repo docs the dsh skills read, under `docs/agents/`. This is a pro
 
 | Doc | Read by | Without it |
 |-----|---------|-----------|
-| `docs/agents/ship.md` | `ship` | the skill stops and asks for this setup |
+| `docs/agents/ship.md` | `ship-it` | the skill stops and asks for this setup |
 | `docs/agents/release.md` | `release` | the skill stops and asks for this setup |
 | `docs/agents/explanations.md` | `dsh-explain-diff`, `dsh-session-brief` | pages go to `~/code-explanations/<project>/` |
 | `docs/agents/ticket-routing.md` | `ticket-routing` | the skill's default risk areas and models |
