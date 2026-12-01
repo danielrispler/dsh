@@ -1,26 +1,10 @@
-// Offline self-check: run findSkills against this repo, no network.
+// Repo self-check: plugins/ ↔ marketplace.json ↔ enabledPlugins sync. No network.
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { readdirSync, readFileSync, existsSync, statSync } from 'node:fs';
-import { findSkills } from './cli.js';
 
 const repo = dirname(fileURLToPath(import.meta.url));
-const skills = await findSkills(repo);
-
-assert.ok(skills.length > 0, 'should find at least one skill');
-
-// Internal skill: dsh-explain-diff in engineering bucket, description parsed.
-const sc = skills.find((s) => s.name === 'dsh-explain-diff');
-assert.ok(sc, 'dsh-explain-diff present');
-assert.equal(sc.group, 'engineering', 'internal group = bucket');
-assert.ok(sc.desc.length > 0, 'description parsed from frontmatter');
-
-// Exclusions: in-progress and deprecated segments never appear.
-assert.ok(!skills.some((s) => s.group === 'in-progress'), 'in-progress excluded');
-assert.ok(!skills.some((s) => s.group.endsWith('/deprecated') || s.group === 'deprecated'), 'deprecated excluded');
-
-console.log(`ok: ${skills.length} skills — found, exclusions verified`);
 
 // --- Plugin marketplace sync: plugins/ ↔ marketplace.json ↔ enabledPlugins ----
 const pluginsDir = join(repo, 'plugins');

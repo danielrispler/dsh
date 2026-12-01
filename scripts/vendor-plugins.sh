@@ -1,16 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Vendor offline-friendly Anthropic plugins into plugins/.
-# OPEN-NET ONLY — clones GitHub. Commit the result and push to the closed-net mirror.
+# Vendor the chosen Anthropic plugins into plugins/. Clones GitHub; commit the result.
 # Vendoring convention (.git stripped + REFERENCE.md each).
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 UPSTREAM="${UPSTREAM:-https://github.com/anthropics/claude-plugins-official.git}"
 REF="${UPSTREAM_REF:-main}"
 
-# Offline-friendly set: no runtime network, no LSP-binary fetch, no SaaS MCP.
-# Excluded (won't run closed-net): *-lsp, mcp-tunnels, external_plugins/*, demos.
+# Not vendored: *-lsp, mcp-tunnels, external_plugins/*, demos.
 PLUGINS=(
   code-review pr-review-toolkit feature-dev commit-commands code-modernization
   code-simplifier claude-md-management hookify skill-creator plugin-dev
@@ -60,7 +58,7 @@ PY
 **Upstream commit:** $SHA
 **Vendored:** $DATE, \`.git\` stripped.
 
-Offline-friendly Anthropic plugin. To update, re-run \`scripts/vendor-plugins.sh\`.
+Vendored Anthropic plugin. To update, re-run \`scripts/vendor-plugins.sh\`.
 EOF
   echo "vendored $p"
 done

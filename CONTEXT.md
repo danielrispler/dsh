@@ -25,7 +25,7 @@ The `.claude-plugin/plugin.json` file that lists all public skill paths. Used by
 _Avoid_: manifest, config file
 
 **Plugin**:
-A full Claude Code bundle (commands + agents + hooks + skills) under `plugins/<name>/`, either vendored from `anthropics/claude-plugins-official` or a first-party plugin written in dsh. Larger unit than a skill; a separate lane not scanned by `grab-skills`/`link-skills`. A first-party plugin on the `OPT_OUT` list in `scripts/gen-marketplace.sh` is listed in the marketplace but not auto-enabled.
+A full Claude Code bundle (commands + agents + hooks + skills) under `plugins/<name>/`, either vendored from `anthropics/claude-plugins-official` or a first-party plugin written in dsh. Larger unit than a skill; a separate lane not scanned by `link-skills`. A first-party plugin on the `OPT_OUT` list in `scripts/gen-marketplace.sh` is listed in the marketplace but not auto-enabled.
 _Avoid_: skill, extension
 
 **marketplace.json**:
@@ -33,7 +33,7 @@ The `.claude-plugin/marketplace.json` catalog that makes `dsh` a Claude Code mar
 _Avoid_: plugin.json, catalog file
 
 **Auto-install (settings.json)**:
-`.claude/settings.json`'s `extraKnownMarketplaces` (points at the dsh mirror) + `enabledPlugins` (every plugin@dsh) — opening a repo carrying this config auto-installs the plugin set closed-net. Generated alongside `marketplace.json`.
+`.claude/settings.json`'s `extraKnownMarketplaces` (points at the dsh GitHub repo) + `enabledPlugins` (every plugin@dsh) — opening a repo carrying this config auto-installs the plugin set. Generated alongside `marketplace.json`.
 _Avoid_: manual install, /plugin install
 
 **link-skills**:
@@ -45,4 +45,4 @@ _Avoid_: install script, setup script
 - A **bucket** (under `skills/`) holds many **skills**
 - A **skill** always has exactly one **SKILL.md**
 - **plugin.json** references only public skills (engineering, productivity, misc buckets)
-- A **plugin** (under `plugins/`) is a separate lane: listed in **marketplace.json**, auto-installed via **settings.json**, and never touched by `grab-skills`/`link-skills`/`plugin.json`
+- A **plugin** (under `plugins/`) is a separate lane: listed in **marketplace.json**, auto-installed via **settings.json**, and never touched by `link-skills`/`plugin.json`

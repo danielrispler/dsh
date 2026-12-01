@@ -1,21 +1,5 @@
 {
   "name": "daniel-skill-hub",
-  "version": "0.1.0",
-  "description": "Interactive picker to grab skills from the internal GitLab skills repo.",
-  "type": "module",
-  "bin": {
-    "grab-skills": "cli.js"
-  },
-  "files": [
-    "cli.js"
-  ],
-  "engines": {
-    "node": ">=18"
-  },
-  "dependencies": {
-    "@clack/prompts": "^0.7.0"
-  },
-  "publishConfig": {
-    "registry": "https://registry.npm.internal"
-  }
+  "private": true,
+  "type": "module"
 }

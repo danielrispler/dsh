@@ -2,8 +2,8 @@
   "extraKnownMarketplaces": {
     "dsh": {
       "source": {
-        "source": "url",
-        "url": "https://gitlab.internal/platform/dsh.git"
+        "source": "github",
+        "repo": "danielrispler/dsh"
       }
     }
   },
