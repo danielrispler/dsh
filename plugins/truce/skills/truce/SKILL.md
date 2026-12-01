@@ -1,6 +1,6 @@
 ---
 name: truce
-description: Settle contradictions between skills. `/truce` lists what needs a decision; `/truce <a> <b>` drafts and approves a Bridge; `/truce allow <a> <b>` marks a Pair as needing no Bridge.
+description: Settle contradictions between skills. `/truce` lists what needs a decision; `/truce <a> <b>` drafts and approves a Bridge; `/truce edit <a> <b> <words>` changes an approved Bridge; `/truce allow <a> <b>` marks a Pair as needing no Bridge.
 disable-model-invocation: true
 ---
 
@@ -10,13 +10,14 @@ Arguments: `$ARGUMENTS`
 
 ## No arguments: review
 
-1. Run `truce status`. It prints JSON: `pending` (Clashes, each `skills` and `reason`), `stale` (Bridges whose skill changed, each `skills` and `lead`), `unavailable`, `bridges`, `allows`.
+1. Run `truce status`. It prints JSON: `pending` (Clashes, each `skills` and `reason`), `stale` (Bridges whose skill changed, each `skills` and `lead`), `unavailable`, `bridges`, `allows`, `bridge_files` (each approved Bridge: `skills`, `path`, `tokens`, `over_cap`).
 2. Print each `pending` Pair as `<a> + <b>: <reason>`, then each `stale` Pair as `<a> + <b>: Stale, a skill changed since approval`.
 3. When `unavailable` is above 0, print `N Pairs use skills not available here`.
 4. Print one status line: `truce: <bridges> approved Bridges, <allows> Allows`.
-5. When `pending` and `stale` are both empty, add: nothing is pending, and a Bridge can still be made by hand with `/truce <a> <b>`.
+5. Print each `bridge_files` entry as `Bridge <a> + <b>: <path>` (it can be edited by hand); when `over_cap`, add `, over the cap at <tokens> tokens, still injected`.
+6. When `pending` and `stale` are both empty, add: nothing is pending, and a Bridge can still be made by hand with `/truce <a> <b>`.
 
-Done when steps 2 to 5 are printed from the JSON, with nothing invented.
+Done when steps 2 to 6 are printed from the JSON, with nothing invented.
 
 ## `allow <a> <b>`
 
@@ -36,6 +37,16 @@ Works from any state, including skills that are not loaded, a no-Clash Verdict, 
 4. Ask: approve or cancel. Cancel: stop; nothing was stored. Approve: pipe the shown `text` unchanged to `truce approve <a> <b> --lead <confirmed>` on stdin (a heredoc with a quoted delimiter). It prints the Bridge file path; print `Bridge approved for <a> + <b>, Lead <confirmed>. File: <path>` (the file can be edited by hand).
 
 Done when the Pair is approved from the shown text, or the user cancelled or an error was printed.
+
+## `edit <a> <b> <instruction in plain words>`
+
+Works on an approved Bridge, or an allowed Pair that kept its Bridge text (approving replaces the Allow). Nothing is stored until step 3. Never write or edit Bridge text yourself.
+
+1. Run `truce edit <a> <b> --instruction "<words>"`. It prints JSON: `skills`, `lead`, `text`, `tokens`, `cap`, `over_cap`. Non-zero: print the core's stderr line as the error and stop; nothing was stored.
+2. Show `lead` and `text` exactly as returned. When `over_cap` is true, also show `tokens` against `cap` and say it is still over; never cut it.
+3. Ask: approve or cancel. Cancel: stop. Approve: pipe the shown `text` unchanged to `truce approve <a> <b> --lead <lead>` on stdin (a heredoc with a quoted delimiter), using the `lead` the edit reported. Print `Bridge approved for <a> + <b>, Lead <lead>. File: <path>`.
+
+Done when the edit is approved from the shown text, or the user cancelled or an error was printed.
 
 ## Any other arguments
 

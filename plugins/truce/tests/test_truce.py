@@ -871,6 +871,33 @@ class NudgeTest(unittest.TestCase):
         self.assertIn("Alpha leads.", self.f.load("beta", session="s4", agent="ag1"))
 
 
+class OverCapHandEditTest(unittest.TestCase):
+    def setUp(self):
+        self.f = Fixture()
+        self.addCleanup(self.f.cleanup)
+        self.f.personal_skill("alpha")
+        self.f.personal_skill("beta")
+        self.f.approve("alpha", "beta", "alpha", "Alpha leads.\n")
+        self.long = "Alpha leads. " + "x" * 1600
+        (self.f.data / "pairs" / "alpha+beta.md").write_text(self.long)
+
+    def test_an_over_cap_hand_edit_is_injected_and_nudged_once_per_session(self):
+        self.assertIsNone(self.f.load_nudge("alpha", session="s1"))
+        p = self.f.run(["hook"], self.f.load_event("beta", "s1"))
+        out = json.loads(p.stdout)
+        self.assertIn(self.long.strip(), out["hookSpecificOutput"]["additionalContext"])
+        self.assertIn("over", out["systemMessage"])
+        self.assertIn("/truce", out["systemMessage"])
+        self.assertIsNone(self.f.load_nudge("beta", session="s1"))
+        self.f.load("alpha", session="s2")
+        self.assertIn("over", self.f.load_nudge("beta", session="s2"))
+
+    def test_an_under_cap_bridge_gets_no_over_cap_nudge(self):
+        (self.f.data / "pairs" / "alpha+beta.md").write_text("Alpha leads.\n")
+        self.f.load("alpha", session="s1")
+        self.assertIsNone(self.f.load_nudge("beta", session="s1"))
+
+
 class StaleTest(unittest.TestCase):
     def setUp(self):
         self.f = Fixture()
@@ -1040,6 +1067,16 @@ class StateCommandsTest(unittest.TestCase):
         st = self.status()
         self.assertEqual(st["stale"], [{"skills": ["delta", "gamma"], "lead": "gamma"}])
         self.assertEqual((st["pending"], st["bridges"]), ([], 2))
+
+    def test_status_lists_each_bridge_file_path_and_marks_a_hand_edited_over_cap_one(self):
+        self.bridge("alpha", "beta")
+        self.bridge("gamma", "delta")
+        (self.f.data / "pairs" / "delta+gamma.md").write_text("G" * 1604)
+        files = {tuple(x["skills"]): x for x in self.status()["bridge_files"]}
+        self.assertEqual(files[("alpha", "beta")], {"skills": ["alpha", "beta"], "tokens": 4,
+                                                    "over_cap": False, "path": str(self.f.data / "pairs" / "alpha+beta.md")})
+        self.assertEqual((files[("delta", "gamma")]["tokens"], files[("delta", "gamma")]["over_cap"]), (401, True))
+        self.assertEqual(len(files), 2)
 
     def test_pairs_with_a_skill_not_available_here_are_counted_not_listed(self):
         self.clash("alpha", "beta")
@@ -1241,6 +1278,93 @@ class DraftTest(unittest.TestCase):
         src = CORE.read_text()
         self.assertEqual(src.count("subprocess.Popen("), 2)  # run_claude, and the detached `detect` re-entry into this file
         self.assertEqual(src.count("os.environ.get(\"TRUCE_CLAUDE\")"), 1)
+
+
+class EditTest(unittest.TestCase):
+    """`edit` and hand edits: `/truce edit <a> <b>` rewrites an approved Bridge through #15's guarded call."""
+
+    BRIDGE = "SKILL BRIDGE (alpha + beta):\nalpha leads.\n"
+
+    def setUp(self):
+        self.f = Fixture()
+        self.addCleanup(self.f.cleanup)
+        self.f.personal_skill("alpha")
+        self.f.personal_skill("beta")
+        self.assertEqual(self.f.approve("alpha", "beta", "alpha", self.BRIDGE).returncode, 0)
+
+    def edit(self, instruction="Add a rule.", a="alpha", b="beta"):
+        return self.f.run(["edit", a, b, "--instruction", instruction])
+
+    def outs(self, *answers):
+        self.f.stub_env["STUB_OUTS"] = json.dumps(list(answers))
+
+    def test_edit_sends_bridge_lead_skills_and_instruction_and_returns_the_reported_lead_and_text(self):
+        self.f.stub_env["STUB_OUT"] = "Lead: beta\nSKILL BRIDGE (alpha + beta):\nbeta leads now."
+        p = self.edit("Let beta lead.")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        out = json.loads(p.stdout)
+        self.assertEqual((out["skills"], out["lead"], out["text"], out["over_cap"]),
+                         (["alpha", "beta"], "beta", "SKILL BRIDGE (alpha + beta):\nbeta leads now.", False))
+        (call,) = self.f.calls()
+        for part in ("alpha leads.", "Rules of alpha.", "Rules of beta.", "Let beta lead.", "The current Lead is: alpha"):
+            self.assertIn(part, call["stdin"])
+        self.assertEqual(call["env"]["TRUCE_INTERNAL"], "1")
+
+    def test_an_edit_that_flips_the_lead_stores_the_new_lead_when_approved(self):
+        self.f.stub_env["STUB_OUT"] = "Lead: beta\nSKILL BRIDGE (alpha + beta):\nbeta leads now."
+        out = json.loads(self.edit("Let beta lead.").stdout)
+        self.assertEqual(self.f.approve("alpha", "beta", out["lead"], out["text"]).returncode, 0)
+        rec = self.f.show("alpha", "beta")
+        self.assertEqual((rec["state"], rec["lead"]), ("bridged", "beta"))
+        self.assertIn("beta leads now.", self.f.load("alpha") or self.f.load("beta"))
+
+    def test_an_answer_without_a_valid_lead_line_fails_and_stores_nothing(self):
+        before = self.f.show("alpha", "beta")
+        for bad in ("SKILL BRIDGE (alpha + beta):\nno lead line.", "Lead: gamma\nSKILL BRIDGE:\nx", "Lead: alpha", "",
+                    "Here you go.\nLead: alpha\nSKILL BRIDGE:\nx"):
+            self.f.stub_env["STUB_OUT"] = bad
+            p = self.edit()
+            self.assertEqual((p.returncode, p.stdout), (1, ""), bad)
+            self.assertIn("Bridge edit alpha+beta failed", p.stderr)
+        self.assertEqual(self.f.show("alpha", "beta"), before)
+        self.assertEqual((self.f.data / "pairs" / "alpha+beta.md").read_text(), self.BRIDGE)
+        self.assertEqual(len(self.f.error_lines()), 5)
+
+    def test_an_over_cap_edit_gets_one_shorten_call_and_a_still_over_text_is_returned_whole(self):
+        self.outs("Lead: alpha\n" + "L" * 1604, "S" * 1640)
+        out = json.loads(self.edit().stdout)
+        self.assertEqual((out["text"], out["tokens"], out["over_cap"], out["shortened"]), ("S" * 1640, 410, True, True))
+        self.assertEqual(len(self.f.calls()), 2)
+        second = [c for c in self.f.calls() if "===== BRIDGE =====" in c["stdin"]][0]
+        self.assertNotIn("Lead:", second["stdin"].split("===== BRIDGE =====")[1])
+
+    def test_edit_without_a_bridge_or_with_an_unresolvable_skill_errors_before_any_model_call(self):
+        self.f.personal_skill("gamma")
+        for args in (["gamma", "beta"], ["alpha", "nope"], ["alpha", "alpha"]):
+            p = self.edit(a=args[0], b=args[1])
+            self.assertEqual((p.returncode, p.stdout), (1, ""), args)
+        self.assertIn("no Bridge yet, run `/truce beta gamma`", self.edit(a="gamma", b="beta").stderr)
+        self.assertEqual(self.f.calls(), [])
+
+    def test_edit_on_an_allowed_pair_works_only_when_bridge_text_was_kept(self):
+        self.assertEqual(self.f.run(["allow", "alpha", "beta"]).returncode, 0)
+        self.f.stub_env["STUB_OUT"] = "Lead: alpha\nSKILL BRIDGE (alpha + beta):\nedited."
+        out = json.loads(self.edit().stdout)
+        self.assertEqual(self.f.approve("alpha", "beta", out["lead"], out["text"]).returncode, 0)
+        self.assertEqual(self.f.show("alpha", "beta")["state"], "bridged")
+        self.f.personal_skill("delta")
+        self.assertEqual(self.f.run(["allow", "alpha", "delta"]).returncode, 0)
+        p = self.edit(b="delta")
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("no Bridge yet", p.stderr)
+
+    def test_edit_on_a_stale_bridge_uses_the_current_skills_and_approval_records_current_hashes(self):
+        self.f.personal_skill("beta", "---\nname: beta\n---\nEdited beta.\n")
+        self.f.stub_env["STUB_OUT"] = "Lead: alpha\nSKILL BRIDGE (alpha + beta):\nedited."
+        out = json.loads(self.edit().stdout)
+        self.assertIn("Edited beta.", self.f.calls()[0]["stdin"])
+        self.assertEqual(self.f.approve("alpha", "beta", out["lead"], out["text"]).returncode, 0)
+        self.assertIn("edited.", self.f.load("alpha") or self.f.load("beta"))
 
 
 if __name__ == "__main__":
