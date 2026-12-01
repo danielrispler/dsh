@@ -15,17 +15,17 @@
                                            (the hook starts this detached)
 
 Environment: CLAUDE_PLUGIN_DATA (state folder), CLAUDE_CONFIG_DIR (Claude Code's config folder, default ~/.claude), TRUCE_INTERNAL=1 (hooks exit at once),
-CI (no Detector), TRUCE_CLAUDE (the `claude` command; tests use a stub),
+CI (no Detector), TRUCE_CLAUDE (the `claude` command line; tests use a stub),
 TRUCE_TIMEOUT (seconds per model call, default 120; for tests), TRUCE_NOW (epoch seconds; for tests),
 TRUCE_MANAGED_DIR (Claude Code's managed settings directory; for tests).
 """
 import contextlib
 import datetime
-import fcntl
 import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -33,6 +33,66 @@ import sys
 import tempfile
 import time
 from urllib.parse import quote
+
+WINDOWS = os.name == "nt"
+
+# --- Platform ------------------------------------------------------------------
+# The only places truce differs by OS: file locks, how child processes are started and killed.
+
+if WINDOWS:
+    import msvcrt
+
+    def lock_file(f, blocking=True):
+        """Lock byte 0 of an open file; False if not blocking and another process holds it."""
+        while True:
+            f.seek(0)
+            try:
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                return True
+            except OSError:
+                if not blocking:
+                    return False
+                time.sleep(0.02)
+
+    def unlock_file(f):
+        f.seek(0)
+        msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+else:
+    import fcntl
+
+    def lock_file(f, blocking=True):
+        """flock the open file; False if not blocking and another process holds it."""
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
+            return True
+        except OSError:
+            if blocking:
+                raise
+            return False
+
+    def unlock_file(f):
+        fcntl.flock(f, fcntl.LOCK_UN)
+
+
+def group_kwargs(detached=False):
+    """Popen arguments that start a child in its own process group (and, if detached, with no console)."""
+    if WINDOWS:
+        flags = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
+        return {"creationflags": flags | (subprocess.DETACHED_PROCESS if detached else 0)}
+    return {"start_new_session": True}
+
+
+def kill_group(proc):
+    """Kill a child started with group_kwargs and everything it started."""
+    if WINDOWS:
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
+        proc.kill()
+    else:
+        os.killpg(proc.pid, signal.SIGKILL)
+
+
+def has_separator(name):
+    return "/" in name or "\\" in name
 
 # --- Skill resolution -------------------------------------------------------
 
@@ -42,6 +102,8 @@ def managed_dir():
     override = os.environ.get("TRUCE_MANAGED_DIR")
     if override:
         return override
+    if WINDOWS:
+        return r"C:\Program Files\ClaudeCode"
     return "/Library/Application Support/ClaudeCode" if sys.platform == "darwin" else "/etc/claude-code"
 
 
@@ -151,7 +213,7 @@ def resolve_agent_skills(agent_type, cwd):
     """The skills an agent definition preloads, resolved to {canonical name: SKILL.md path}.
 
     Built-in agents have no definition file, so they (and unknown names) resolve to nothing."""
-    if not agent_type or "/" in agent_type:
+    if not agent_type or has_separator(agent_type):
         return {}
     plugin, _, name = agent_type.rpartition(":")
     if name in ("", ".", ".."):
@@ -171,7 +233,7 @@ def resolve_skill(name, cwd):
 
     `name` is a bare folder name or `plugin:skill`; the canonical name is the folder name, `plugin:`-prefixed
     for plugin skills."""
-    if not name or "/" in name or name in (".", ".."):
+    if not name or has_separator(name) or name in (".", ".."):
         return None
     plugin, _, folder = name.rpartition(":")
     if folder in ("", ".", ".."):
@@ -267,11 +329,11 @@ class Store:
         """Hold the persistent lock file (never renamed or deleted) across a read-modify-write."""
         os.makedirs(self.dir, exist_ok=True)
         with open(self._path("lock"), "a") as f:
-            fcntl.flock(f, fcntl.LOCK_EX)
+            lock_file(f)
             try:
                 yield
             finally:
-                fcntl.flock(f, fcntl.LOCK_UN)
+                unlock_file(f)
 
     def _write(self, path, text):
         """Write via a temp file in the same folder, renamed into place."""
@@ -470,16 +532,27 @@ class Store:
     def take_slot(self):
         """Return an open file holding one of the Detector slots, or None if all are taken.
 
-        A slot is an fcntl lock on slots/<n>. The Detector inherits the open file, so the slot is
-        held for as long as that process lives, and freed however it exits."""
+        A slot is a lock on slots/<n>. On macOS and Linux the Detector inherits the open file, so the slot
+        is held for as long as that process lives, and freed however it exits. Windows can't pass a lock
+        to a child, so there the Detector locks the slot again itself (hold_slot)."""
         os.makedirs(self._path("slots"), exist_ok=True)
         for n in range(DETECTOR_SLOTS):
             f = open(self._path("slots", str(n)), "a")
-            try:
-                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if lock_file(f, blocking=False):
                 return f
-            except OSError:
-                f.close()
+            f.close()
+        return None
+
+    def hold_slot(self, name):
+        """Windows only: lock the slot the parent picked, waiting up to 2s for the parent to let go of it.
+        Returns the open file (keep it open), or None if another process took it meanwhile."""
+        f = open(self._path("slots", name), "a")
+        end = time.time() + 2
+        while time.time() < end:
+            if lock_file(f, blocking=False):
+                return f
+            time.sleep(0.02)
+        f.close()
         return None
 
 
@@ -523,24 +596,29 @@ def run_claude(prompt):
     """Run one isolated `claude -p` call with the prompt on stdin; return its stdout.
 
     Isolated: the spec's flags, an empty temp folder as cwd, CLAUDECODE removed and
-    TRUCE_INTERNAL=1 set, and a timeout (call_timeout). The command is TRUCE_CLAUDE (default `claude`).
+    TRUCE_INTERNAL=1 set, and a timeout (call_timeout). The command is TRUCE_CLAUDE (a command line,
+    default `claude`), its program found on PATH so `claude.exe` and `claude.cmd` work on Windows.
     The temp folder and the session folder the call created for it are removed afterwards.
     Raises ModelCallFailed."""
     command = os.environ.get("TRUCE_CLAUDE") or "claude"
+    argv = shlex.split(command)
+    program = shutil.which(argv[0]) if argv else None
     env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}
     env["TRUCE_INTERNAL"] = "1"
     timeout = call_timeout()
     cwd = tempfile.mkdtemp(prefix="truce-call-")
     try:
         try:
-            proc = subprocess.Popen([command] + CLAUDE_FLAGS, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                    stderr=subprocess.PIPE, cwd=cwd, env=env, start_new_session=True)
+            if not program:
+                raise OSError("not on PATH")
+            proc = subprocess.Popen([program] + argv[1:] + CLAUDE_FLAGS, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, cwd=cwd, env=env, **group_kwargs())
         except OSError as e:
             raise ModelCallFailed("claude command not found or not runnable: %s (%s)" % (command, e))
         try:
             out, err = proc.communicate(prompt.encode(), timeout=timeout)
         except subprocess.TimeoutExpired:
-            os.killpg(proc.pid, signal.SIGKILL)  # the whole group, so no grandchild keeps the pipes open
+            kill_group(proc)  # the whole group, so no grandchild keeps the pipes open
             proc.communicate()
             raise ModelCallFailed("claude timed out after %gs" % timeout)
         if proc.returncode != 0:
@@ -625,8 +703,8 @@ def ask_detector(a, text_a, b, text_b):
 def start_detector(st, a, path_a, b, path_b):
     """Start a detached Detector for the Pair, unless CI is set, it is in flight, or no slot is free.
 
-    Call under the store lock. Returns without waiting: the child runs in a new session with
-    stdin, stdout and stderr on /dev/null, and inherits the slot file so the slot lives as long as it does."""
+    Call under the store lock. Returns without waiting: the child runs in its own process group with
+    stdin, stdout and stderr on the null device, and holds the slot for as long as it lives (take_slot)."""
     if os.environ.get("CI"):
         return
     slot = st.take_slot()
@@ -636,10 +714,14 @@ def start_detector(st, a, path_a, b, path_b):
         token = st.take_inflight(a, b, call_timeout())
         if token is None:
             return
+        env = dict(os.environ, TRUCE_INFLIGHT=token)
+        handoff = {"pass_fds": (slot.fileno(),)}
+        if WINDOWS:
+            env["TRUCE_SLOT"] = os.path.basename(slot.name)
+            handoff = {}
         subprocess.Popen([sys.executable, os.path.abspath(__file__), "detect", a, path_a, b, path_b],
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         start_new_session=True, pass_fds=(slot.fileno(),),
-                         env=dict(os.environ, TRUCE_INFLIGHT=token))
+                         env=env, **group_kwargs(detached=True), **handoff)
     finally:
         slot.close()
 
@@ -1113,9 +1195,12 @@ def cmd_detect(args):
     a, path_a, b, path_b = args
     st = store()
     token = os.environ.get("TRUCE_INFLIGHT")
+    slot = st.hold_slot(os.environ["TRUCE_SLOT"]) if WINDOWS and os.environ.get("TRUCE_SLOT") else None
     try:
         return _detect(st, a, path_a, b, path_b)
     finally:
+        if slot:
+            slot.close()
         if token:
             with st.lock():
                 st.drop_inflight(a, b, token)

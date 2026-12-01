@@ -11,8 +11,8 @@ When two Claude Code skills that disagree are active in the same session, one of
 
 ## Requirements
 
-- macOS or Linux. On Windows the hooks exit quietly and do nothing.
-- `python3` 3.9 or newer on the `PATH` that Claude Code hooks see. Standard library only.
+- macOS, Linux or Windows. On Windows, Git for Windows (Claude Code runs hooks in Git Bash).
+- Python 3.9 or newer on the `PATH` that Claude Code hooks see: `python3` on macOS and Linux; `python3`, `python` or `py -3` on Windows. Standard library only.
 - The `claude` CLI on that `PATH`. truce makes its model calls through it.
 
 ## Cost and privacy
