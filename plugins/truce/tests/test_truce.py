@@ -872,6 +872,14 @@ class DetectorTest(unittest.TestCase):
         self.f.load("gamma")  # a later load tries the skipped Pair again
         self.f.wait_state(skipped[0], skipped[1], "no-clash")
 
+    def test_a_finished_detector_leaves_no_in_flight_lock(self):
+        self.f.answer("NO_CLASH", 0.9)
+        self.f.load("alpha")
+        self.f.load("beta")
+        self.f.wait_state("alpha", "beta", "no-clash")
+        self.f.wait_detectors_done(1)
+        self.assertEqual(os.listdir(self.f.data / "inflight"), [])
+
     def test_in_flight_lock_of_a_crashed_detector_expires_after_the_timeout(self):
         self.f.answer("CLASH", 0.9)
         self.f.stub_env.update(TRUCE_TIMEOUT="3", STUB_CRASH="1")  # the stub kills the Detector that called it

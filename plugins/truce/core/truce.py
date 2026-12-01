@@ -527,8 +527,9 @@ class Store:
         path = self._inflight_path(a, b)
         try:
             with open(path, encoding="utf-8") as f:
-                if f.read() == token:
-                    os.unlink(path)
+                ours = f.read() == token
+            if ours:
+                os.unlink(path)  # after closing it: Windows can't delete an open file
         except FileNotFoundError:
             pass
 
