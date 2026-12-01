@@ -1,5 +1,5 @@
 ---
-name: ship
+name: ship-it
 description: Merge a PR by this repo's merge procedure. Runs only when the user types it; takes the PR number.
 disable-model-invocation: true
 ---
