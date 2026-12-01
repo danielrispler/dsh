@@ -43,8 +43,10 @@ instructions clash and injects a Bridge you approve (`/truce`); its benchmark li
 On the last full run (246 runs, [`bench/truce/results.md`](bench/truce/results.md)) a Bridge
 raised rule compliance on the SKILLCLASH suite from 77.7% to 85.8% and cut one skill taking
 over the other on 3 real skill Pairs from 26.7% to 0%; on the 2 hardest real Pairs it gave
-no gain (75.4% vs 78.5%). Samples are small (n = 10–48 per arm), so read these as directional. Skills and plugins are **separate lanes** — `grab-skills`
-installs skills, the marketplace installs plugins.
+no gain (75.4% vs 78.5%). Samples are small (n = 10–48 per arm), so read these as directional.
+
+Skills and plugins are **separate lanes**: `grab-skills` installs skills, the marketplace
+installs plugins.
 
 Only **offline-friendly** plugins are served — nothing that needs runtime network, SaaS MCP,
 or a downloaded LSP binary. Vendored set: `code-review`, `pr-review-toolkit`, `feature-dev`,
