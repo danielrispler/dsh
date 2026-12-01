@@ -1,0 +1,42 @@
+---
+name: truce
+description: Settle contradictions between skills. `/truce` lists what needs a decision; `/truce <a> <b>` drafts and approves a Bridge; `/truce allow <a> <b>` marks a Pair as needing no Bridge.
+disable-model-invocation: true
+---
+
+Run the core as `CLAUDE_PLUGIN_DATA="${CLAUDE_PLUGIN_DATA}" python3 "${CLAUDE_PLUGIN_ROOT}/core/truce.py" <command>`, called `truce` below. The core owns every state change; this skill only reads its output and relays it. Terms (Pair, Clash, Bridge, Stale, Allow) are defined in `docs/truce/CONTEXT.md` of the dsh repo.
+
+Arguments: `$ARGUMENTS`
+
+## No arguments: review
+
+1. Run `truce status`. It prints JSON: `pending` (Clashes, each `skills` and `reason`), `stale` (Bridges whose skill changed, each `skills` and `lead`), `unavailable`, `bridges`, `allows`.
+2. Print each `pending` Pair as `<a> + <b>: <reason>`, then each `stale` Pair as `<a> + <b>: Stale, a skill changed since approval`.
+3. When `unavailable` is above 0, print `N Pairs use skills not available here`.
+4. Print one status line: `truce: <bridges> approved Bridges, <allows> Allows`.
+5. When `pending` and `stale` are both empty, add: nothing is pending, and a Bridge can still be made by hand with `/truce <a> <b>`.
+
+Done when steps 2 to 5 are printed from the JSON, with nothing invented.
+
+## `allow <a> <b>`
+
+1. Run `truce allow <a> <b>` with the two names as typed.
+2. Exit 0: print `Allowed <a> + <b>: no Bridge needed, and it stays allowed after either skill is edited.`
+3. Non-zero: print the core's stderr line as the error. The core stored nothing.
+
+Done when the Pair is reported allowed, or the error is printed.
+
+## `<a> <b>`: draft and approve
+
+Works from any state, including skills that are not loaded, a no-Clash Verdict, a Stale Bridge or an Allow (approving replaces the Allow). Nothing is stored or injected until step 4. All model calls happen inside the core; never write or edit Bridge text yourself.
+
+1. Run `truce propose <a> <b>`. It prints JSON: `skills`, `lead`, `reason`, `stored_lead`. Non-zero: print the core's stderr line as the error and stop; do not guess a Lead.
+2. Show the proposed `lead` and its `reason`. When `stored_lead` is set, say it is the Pair's current Lead and offer it as the default. Ask: keep or flip. The answer is the confirmed Lead, one of `skills`.
+3. Run `truce draft <a> <b> --lead <confirmed>`. It prints JSON: `text`, `tokens`, `cap`, `over_cap`. Non-zero: print the error and stop. Show `text` exactly as returned. When `over_cap` is true, also show `tokens` against `cap` and say the draft is still over; never cut it.
+4. Ask: approve or cancel. Cancel: stop; nothing was stored. Approve: pipe the shown `text` unchanged to `truce approve <a> <b> --lead <confirmed>` on stdin (a heredoc with a quoted delimiter). It prints the Bridge file path; print `Bridge approved for <a> + <b>, Lead <confirmed>. File: <path>` (the file can be edited by hand).
+
+Done when the Pair is approved from the shown text, or the user cancelled or an error was printed.
+
+## Any other arguments
+
+Print that the form is not available yet, with the forms above.

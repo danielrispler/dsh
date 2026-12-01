@@ -29,7 +29,9 @@ while os.environ.get("STUB_WAIT") and not os.path.exists(os.path.join(d, "releas
 time.sleep(float(os.environ.get("STUB_SLEEP", "0")))
 if os.environ.get("STUB_CRASH"):
     os.kill(os.getppid(), signal.SIGKILL)
-sys.stdout.write(os.environ.get("STUB_OUT", ""))
+outs = os.environ.get("STUB_OUTS")  # a JSON list: the n-th call (by start order) answers outs[n]
+n = len(os.listdir(os.path.join(d, "calls"))) - 1
+sys.stdout.write(json.loads(outs)[n] if outs else os.environ.get("STUB_OUT", ""))
 sys.exit(int(os.environ.get("STUB_EXIT", "0")))
 """ % sys.executable
 
@@ -153,8 +155,8 @@ class Fixture:
             raise AssertionError("hook failed: %s" % p.stderr)
         if not p.stdout.strip():
             return None
-        out = json.loads(p.stdout)
-        return out["hookSpecificOutput"]["additionalContext"]
+        out = json.loads(p.stdout).get("hookSpecificOutput")
+        return out["additionalContext"] if out else None
 
     def load_nudge(self, skill, session="sess-1", agent=None, **extra_env):
         """Feed a Skill load; return the systemMessage the hook printed, or None."""
@@ -689,6 +691,20 @@ class DetectorTest(unittest.TestCase):
         self.assertEqual((rec["state"], rec["verdict"], rec["verdict_hashes"]), ("bridged", None, None))
         self.assertEqual(self.f.error_lines(), [])
 
+    def test_verdict_arriving_after_the_pair_was_allowed_is_discarded(self):
+        self.f.answer("CLASH", 0.9)
+        self.f.stub_env["STUB_WAIT"] = "1"
+        self.f.load("alpha")
+        self.f.load("beta")
+        self.f.wait(self.f.calls, "the Detector call")
+        self.assertEqual(self.f.run(["allow", "alpha", "beta"]).returncode, 0)
+        self.f.release()
+        self.f.wait_detectors_done(1)
+
+        rec = self.f.show("alpha", "beta")
+        self.assertEqual((rec["state"], rec["verdict"], rec["verdict_hashes"]), ("allowed", None, None))
+        self.assertEqual(self.f.error_lines(), [])
+
     def test_verdict_records_the_hashes_of_the_text_the_detector_saw(self):
         alpha = self.f.personal_skill("alpha")
         beta = self.f.personal_skill("beta")
@@ -853,6 +869,378 @@ class NudgeTest(unittest.TestCase):
         self.assertIn("Alpha leads.", self.f.load("beta", session="s3", CI="true"))
         self.f.load("alpha", session="s4", agent="ag1")
         self.assertIn("Alpha leads.", self.f.load("beta", session="s4", agent="ag1"))
+
+
+class StaleTest(unittest.TestCase):
+    def setUp(self):
+        self.f = Fixture()
+        self.addCleanup(self.f.cleanup)
+        self.f.personal_skill("alpha")
+        self.f.personal_skill("beta")
+        self.f.approve("alpha", "beta", "alpha", "Alpha leads.\n")
+
+    def edit(self, name):
+        self.f.personal_skill(name, "---\nname: %s\n---\nEdited rules.\n" % name)
+
+    def test_editing_a_bridged_skill_stops_injection_and_nudges_once_per_session(self):
+        self.edit("beta")
+        self.assertIsNone(self.f.load_nudge("alpha", session="s1"))
+        msg = self.f.load_nudge("beta", session="s1")
+        self.assertIn("alpha", msg)
+        self.assertIn("beta", msg)
+        self.assertIn("/truce", msg)
+        self.assertIsNone(self.f.load("beta", session="s1"))
+        self.assertIsNone(self.f.load_nudge("alpha", session="s1"))
+
+    def test_undoing_the_edit_injects_again_with_no_nudge(self):
+        original = (self.f.home / ".claude" / "skills" / "beta" / "SKILL.md").read_text()
+        self.edit("beta")
+        self.f.load_nudge("alpha", session="s1")
+        self.assertIsNotNone(self.f.load_nudge("beta", session="s1"))
+        self.f.personal_skill("beta", original)
+
+        self.assertIsNone(self.f.load_nudge("alpha", session="s2"))
+        p = self.f.run(["hook"], self.f.load_event("beta", "s2"))
+        out = json.loads(p.stdout)
+        self.assertIn("Alpha leads.", out["hookSpecificOutput"]["additionalContext"])
+        self.assertNotIn("systemMessage", out)
+
+
+class VerdictEditTest(unittest.TestCase):
+    def setUp(self):
+        self.f = Fixture()
+        self.addCleanup(self.f.cleanup)
+        self.f.personal_skill("alpha")
+        self.f.personal_skill("beta")
+
+    def settle(self, verdict):
+        self.f.answer(verdict, 0.9, "alpha asks first, beta builds first")
+        self.f.load("alpha", session="detect")
+        self.f.load("beta", session="detect")
+        self.f.wait_state("alpha", "beta", "clash" if verdict == "CLASH" else "no-clash")
+
+    def test_editing_a_skill_of_a_clash_pair_sets_it_unseen_and_starts_the_detector(self):
+        self.settle("CLASH")
+        self.f.stub_env["STUB_WAIT"] = "1"
+        before = len(self.f.calls())
+        self.f.personal_skill("beta", "---\nname: beta\n---\nEdited rules.\n")
+        self.f.load("alpha", session="s1")
+        self.assertIsNone(self.f.load_nudge("beta", session="s1"))
+        rec = self.f.show("alpha", "beta")
+        self.assertEqual((rec["state"], rec["verdict"], rec["verdict_hashes"]), ("unseen", None, None))
+        self.f.wait(lambda: len(self.f.calls()) > before, "a new Detector call")
+        self.f.release()
+        self.f.wait_state("alpha", "beta", "clash")
+
+    def test_skill_edited_mid_session_is_rehashed_at_the_next_load(self):
+        self.settle("NO_CLASH")
+        self.f.personal_skill("gamma")
+        self.f.load("alpha", session="s1")
+        self.f.load("beta", session="s1")
+        self.assertEqual(self.f.show("alpha", "beta")["state"], "no-clash")
+        self.f.personal_skill("beta", "---\nname: beta\n---\nEdited mid-session.\n")
+        self.f.load("gamma", session="s1")
+        self.assertEqual(self.f.show("alpha", "beta")["state"], "unseen")
+
+    def test_same_name_with_different_content_in_another_project_is_stale_there(self):
+        self.f.approve("alpha", "beta", "alpha", "Alpha leads.\n")
+        other = self.f.tmp / "other"
+        (other / ".git").mkdir(parents=True)
+        (self.f.home / ".claude" / "skills" / "beta" / "SKILL.md").unlink()
+        self.f._skill(other / ".claude" / "skills", "beta", "---\nname: beta\n---\nThe other repo's beta.\n")
+        for skill in ("alpha", "beta"):
+            event = json.loads(self.f.load_event(skill, "s1"))
+            event["cwd"] = str(other)
+            p = self.f.run(["hook"], json.dumps(event))
+        out = json.loads(p.stdout)
+        self.assertIn("Stale", out["systemMessage"])
+        self.assertNotIn("hookSpecificOutput", out)
+
+
+class CompactTest(unittest.TestCase):
+    def setUp(self):
+        self.f = Fixture()
+        self.addCleanup(self.f.cleanup)
+
+    def compact(self, session="sess-1"):
+        """The SessionStart payload Claude Code sends after /compact (docs/truce/hook-payloads.md)."""
+        return self.f.hook({"hook_event_name": "SessionStart", "source": "compact", "session_id": session})
+
+    def test_compaction_injects_again_a_bridge_already_injected_this_session(self):
+        self.f.personal_skill("alpha")
+        self.f.personal_skill("beta")
+        self.f.approve("alpha", "beta", "alpha", "Alpha leads.\n")
+        self.f.load("alpha")
+        self.assertIn("Alpha leads.", self.f.load("beta"))
+
+        ctx = self.compact()
+        self.assertIsNotNone(ctx)
+        self.assertIn("Alpha leads.", ctx)
+
+    def test_compaction_injects_fresh_bridges_only_and_emits_no_nudge(self):
+        for name in ("alpha", "beta", "gamma"):
+            self.f.personal_skill(name)
+        self.f.approve("alpha", "beta", "alpha", "Alpha-beta bridge.\n")
+        self.f.approve("alpha", "gamma", "alpha", "Alpha-gamma bridge.\n")
+        self.assertEqual(self.f.run(["allow", "beta", "gamma"]).returncode, 0)
+        for name in ("alpha", "beta", "gamma"):
+            self.f.load(name)
+        self.f.personal_skill("beta", "---\nname: beta\n---\nEdited rules.\n")
+
+        p = self.f.run(["hook"], json.dumps({"hook_event_name": "SessionStart", "source": "compact",
+                                             "session_id": "sess-1", "cwd": str(self.f.cwd)}))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        out = json.loads(p.stdout) if p.stdout.strip() else {}
+        self.assertIsNotNone(out.get("hookSpecificOutput"))
+        self.assertEqual(out["hookSpecificOutput"]["additionalContext"], "Alpha-gamma bridge.")
+        self.assertNotIn("systemMessage", out)
+
+    def test_hooks_json_registers_session_start_on_compact(self):
+        hooks = json.loads((CORE.parents[1] / "hooks" / "hooks.json").read_text())["hooks"]
+        self.assertIn("SessionStart", hooks)
+        self.assertEqual([e["matcher"] for e in hooks["SessionStart"]], ["compact"])
+
+
+class StateCommandsTest(unittest.TestCase):
+    """`status` and `allow`: the state commands behind `/truce` and `/truce allow`."""
+
+    def setUp(self):
+        self.f = Fixture()
+        self.addCleanup(self.f.cleanup)
+
+    def clash(self, a, b, reason="a asks first, b builds first"):
+        self.f.personal_skill(a)
+        self.f.personal_skill(b)
+        self.f.answer("CLASH", 0.9, reason)
+        self.f.load(a, session="detect-" + a)
+        self.f.load(b, session="detect-" + a)
+        self.f.wait_state(a, b, "clash")
+        self.f.wait_detectors_done(len(self.f.calls()))
+
+    def bridge(self, a, b):
+        self.f.personal_skill(a)
+        self.f.personal_skill(b)
+        self.assertEqual(self.f.approve(a, b, a, "%s leads.\n" % a).returncode, 0)
+
+    def status(self):
+        p = self.f.run(["status"])
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return json.loads(p.stdout)
+
+    def test_status_lists_a_pending_clash_with_its_reason(self):
+        self.clash("alpha", "beta", "alpha asks first, beta builds first")
+        st = self.status()
+        self.assertEqual(st["pending"], [{"skills": ["alpha", "beta"], "reason": "alpha asks first, beta builds first"}])
+        self.assertEqual((st["stale"], st["unavailable"], st["bridges"], st["allows"]), ([], 0, 0, 0))
+
+    def test_status_lists_stale_bridges_not_fresh_ones_and_counts_bridges(self):
+        self.bridge("alpha", "beta")
+        self.bridge("gamma", "delta")
+        self.f.personal_skill("delta", "---\nname: delta\n---\nEdited rules.\n")
+        st = self.status()
+        self.assertEqual(st["stale"], [{"skills": ["delta", "gamma"], "lead": "gamma"}])
+        self.assertEqual((st["pending"], st["bridges"]), ([], 2))
+
+    def test_pairs_with_a_skill_not_available_here_are_counted_not_listed(self):
+        self.clash("alpha", "beta")
+        self.bridge("gamma", "delta")
+        shutil.rmtree(self.f.home / ".claude" / "skills" / "beta")
+        shutil.rmtree(self.f.home / ".claude" / "skills" / "gamma")
+        st = self.status()
+        self.assertEqual((st["pending"], st["stale"], st["unavailable"]), ([], [], 2))
+
+    def test_allowed_pairs_are_counted_and_not_listed(self):
+        self.clash("alpha", "beta")
+        self.assertEqual(self.f.run(["allow", "alpha", "beta"]).returncode, 0)
+        st = self.status()
+        self.assertEqual((st["pending"], st["allows"], st["unavailable"]), ([], 1, 0))
+
+    def test_allow_turns_a_clash_into_an_allow(self):
+        self.clash("alpha", "beta")
+        self.assertEqual(self.f.run(["allow", "beta", "alpha"]).returncode, 0)
+        self.assertEqual(self.f.show("alpha", "beta")["state"], "allowed")
+
+    def test_allow_on_a_bridged_pair_keeps_the_text_but_stops_injection(self):
+        self.bridge("alpha", "beta")
+        self.assertEqual(self.f.run(["allow", "alpha", "beta"]).returncode, 0)
+        rec = self.f.show("alpha", "beta")
+        self.assertEqual(rec["state"], "allowed")
+        self.assertEqual(Path(rec["bridge_path"]).read_text(), "alpha leads.\n")
+        self.f.load("alpha", session="s1")
+        self.assertIsNone(self.f.load("beta", session="s1"))
+
+    def test_allow_on_an_unseen_pair_and_again_on_an_allowed_one(self):
+        self.f.personal_skill("alpha")
+        self.f.personal_skill("beta")
+        self.assertEqual(self.f.run(["allow", "alpha", "beta"]).returncode, 0)
+        first = self.f.show("alpha", "beta")
+        self.assertEqual(first["state"], "allowed")
+        self.assertEqual(self.f.run(["allow", "alpha", "beta"]).returncode, 0)
+        self.assertEqual(self.f.show("alpha", "beta"), first)
+
+    def test_allowing_unknown_names_errors_and_stores_nothing(self):
+        self.f.personal_skill("alpha")
+        for pair in (("nope", "nada"), ("alpha", "nada"), ("alpha", "alpha")):
+            p = self.f.run(["allow"] + list(pair))
+            self.assertNotEqual(p.returncode, 0, pair)
+        self.assertFalse((self.f.data / "pairs").exists())
+
+    def test_allow_works_for_a_pair_with_a_missing_skill_when_a_record_exists(self):
+        self.clash("alpha", "beta")
+        shutil.rmtree(self.f.home / ".claude" / "skills" / "beta")
+        self.assertEqual(self.f.run(["allow", "alpha", "beta"]).returncode, 0)
+        self.assertEqual(self.f.show("alpha", "beta")["state"], "allowed")
+
+    def test_an_allowed_pair_stays_allowed_and_silent_after_either_skill_is_edited(self):
+        self.clash("alpha", "beta")
+        self.f.run(["allow", "alpha", "beta"])
+        self.f.personal_skill("alpha", "---\nname: alpha\n---\nEdited rules.\n")
+        self.f.personal_skill("beta", "---\nname: beta\n---\nEdited too.\n")
+        before = len(self.f.calls())
+        self.assertIsNone(self.f.load_nudge("alpha", session="s1"))
+        self.assertIsNone(self.f.load_nudge("beta", session="s1"))
+        self.assertEqual(self.f.show("alpha", "beta")["state"], "allowed")
+        self.assertEqual(len(self.f.calls()), before)
+        self.assertEqual(self.status()["pending"], [])
+
+
+class DraftTest(unittest.TestCase):
+    """`propose` and `draft`: the model steps of `/truce <a> <b>`, then `approve` stores. Every call is #15's guarded call."""
+
+    def setUp(self):
+        self.f = Fixture()
+        self.addCleanup(self.f.cleanup)
+        self.f.personal_skill("alpha")
+        self.f.personal_skill("beta")
+
+    def lead_answer(self, lead="beta", reason="beta shapes the session"):
+        self.f.stub_env["STUB_OUT"] = json.dumps({"lead": lead, "reason": reason})
+
+    def propose(self, a="alpha", b="beta"):
+        return self.f.run(["propose", a, b])
+
+    def draft(self, lead="beta", a="alpha", b="beta"):
+        return self.f.run(["draft", a, b, "--lead", lead])
+
+    def test_propose_returns_the_lead_and_reason_from_the_lead_prompt(self):
+        self.lead_answer("beta", "beta shapes the session")
+        p = self.propose("beta", "alpha")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        out = json.loads(p.stdout)
+        self.assertEqual((out["skills"], out["lead"], out["reason"]), (["alpha", "beta"], "beta", "beta shapes the session"))
+        self.assertIsNone(out["stored_lead"])
+        (call,) = self.f.calls()
+        self.assertIn("Rules of alpha.", call["stdin"])
+        self.assertIn("Rules of beta.", call["stdin"])
+        self.assertIn("Propose which skill should lead", call["stdin"])
+        self.assertEqual(call["env"]["TRUCE_INTERNAL"], "1")
+
+    def test_propose_stores_nothing(self):
+        self.lead_answer()
+        self.propose()
+        self.assertFalse((self.f.data / "pairs").exists())
+
+    def test_draft_returns_bridge_text_made_from_the_bridge_prompt_and_the_lead(self):
+        self.f.stub_env["STUB_OUT"] = "SKILL BRIDGE (alpha + beta):\nbeta leads.\n"
+        p = self.draft("beta")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        out = json.loads(p.stdout)
+        self.assertEqual(out["text"], "SKILL BRIDGE (alpha + beta):\nbeta leads.")
+        self.assertEqual((out["tokens"], out["over_cap"]), (10, False))
+        (call,) = self.f.calls()
+        self.assertIn("User's lead order (highest first): beta > alpha", call["stdin"])
+        self.assertIn("at most 400 tokens", call["stdin"])
+        self.assertIn("===== SKILL: alpha =====\n---\nname: alpha\n---\nRules of alpha.", call["stdin"])
+        self.assertFalse((self.f.data / "pairs").exists())
+
+    def outs(self, *answers):
+        self.f.stub_env["STUB_OUTS"] = json.dumps(list(answers))
+
+    def test_an_over_cap_draft_triggers_exactly_one_shorten_call_and_the_short_text_is_used(self):
+        self.outs("L" * 1604, "SKILL BRIDGE (alpha + beta):\nshort.")
+        out = json.loads(self.draft("alpha").stdout)
+        self.assertEqual((out["text"], out["over_cap"], out["shortened"]), ("SKILL BRIDGE (alpha + beta):\nshort.", False, True))
+        first, second = sorted(self.f.calls(), key=lambda c: "===== BRIDGE =====" in c["stdin"])
+        self.assertIn("It is 401 tokens long; the hard limit is 400 tokens", second["stdin"])
+        self.assertIn("L" * 1604, second["stdin"])
+        self.assertNotIn("Rules of alpha.", second["stdin"])  # the shorten prompt never sees the skills
+        self.assertEqual(len(self.f.calls()), 2)
+
+    def test_a_still_over_draft_is_returned_whole_with_its_length_after_one_retry(self):
+        self.outs("A" * 1700, "B" * 1640)
+        out = json.loads(self.draft("alpha").stdout)
+        self.assertEqual((out["text"], out["tokens"], out["over_cap"]), ("B" * 1640, 410, True))
+        self.assertEqual(len(self.f.calls()), 2)
+
+    def test_a_draft_at_the_cap_is_not_shortened(self):
+        self.outs("C" * 1600)
+        out = json.loads(self.draft("alpha").stdout)
+        self.assertEqual((out["tokens"], out["over_cap"], out["shortened"]), (400, False, False))
+        self.assertEqual(len(self.f.calls()), 1)
+
+    def test_invalid_lead_answers_are_failures_not_guesses(self):
+        for bad in ('{"lead":"gamma","reason":"x"}', '{"lead":"alpha","reason":"  "}', '{"lead":"alpha"}',
+                    "alpha should lead", ""):
+            self.f.stub_env["STUB_OUT"] = bad
+            p = self.propose()
+            self.assertEqual(p.returncode, 1, bad)
+            self.assertEqual(p.stdout, "")
+            self.assertIn("lead proposal alpha+beta failed", p.stderr)
+        self.assertEqual(len(self.f.error_lines()), 5)
+
+    def test_a_failed_draft_or_shorten_call_is_shown_and_logged(self):
+        self.f.stub_env["STUB_EXIT"] = "1"
+        p = self.draft("alpha")
+        self.assertEqual((p.returncode, p.stdout), (1, ""))
+        self.assertIn("Bridge draft alpha+beta failed", p.stderr)
+        del self.f.stub_env["STUB_EXIT"]
+        for c in (self.f.stub_dir / "calls").iterdir():
+            c.unlink()  # the stub picks its answer by call number
+        self.outs("L" * 2000, "")
+        p = self.draft("alpha")
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("Bridge shortening alpha+beta failed", p.stderr)
+
+    def test_unknown_skills_and_bad_leads_error_before_any_model_call_and_store_nothing(self):
+        for args in (["propose", "alpha", "nope"], ["propose", "alpha", "alpha"], ["draft", "alpha", "nope", "--lead", "alpha"],
+                     ["draft", "alpha", "beta", "--lead", "gamma"]):
+            self.assertEqual(self.f.run(args).returncode, 1, args)
+        self.assertEqual(self.f.calls(), [])
+        self.assertFalse((self.f.data / "pairs").exists())
+
+    def test_propose_offers_the_stored_lead_as_default_for_a_bridged_pair_even_when_stale(self):
+        self.assertEqual(self.f.approve("alpha", "beta", "alpha", "alpha leads.\n").returncode, 0)
+        self.f.personal_skill("beta", "---\nname: beta\n---\nEdited.\n")
+        self.lead_answer("beta")
+        out = json.loads(self.propose().stdout)
+        self.assertEqual((out["lead"], out["stored_lead"]), ("beta", "alpha"))
+
+    def test_approval_after_a_draft_replaces_an_allow_and_a_stale_bridge(self):
+        self.assertEqual(self.f.run(["allow", "alpha", "beta"]).returncode, 0)
+        self.f.stub_env["STUB_OUT"] = "SKILL BRIDGE (beta + alpha):\nbeta leads."
+        text = json.loads(self.draft("beta").stdout)["text"]
+        self.assertEqual(self.f.approve("alpha", "beta", "beta", text).returncode, 0)
+        rec = self.f.show("alpha", "beta")
+        self.assertEqual((rec["state"], rec["lead"]), ("bridged", "beta"))
+        self.f.personal_skill("alpha", "---\nname: alpha\n---\nEdited.\n")
+        self.f.stub_env["STUB_OUT"] = "SKILL BRIDGE (alpha + beta):\nalpha leads."
+        self.assertEqual(self.f.approve("alpha", "beta", "alpha", json.loads(self.draft("alpha").stdout)["text"]).returncode, 0)
+        self.assertEqual(self.f.show("alpha", "beta")["bridge_hashes"]["alpha"],
+                         hashlib.sha256((self.f.home / ".claude/skills/alpha/SKILL.md").read_bytes()).hexdigest())
+
+    def test_nothing_is_injected_before_approval_and_the_bridge_is_after(self):
+        self.f.stub_env["STUB_OUT"] = "SKILL BRIDGE (alpha + beta):\nalpha leads."
+        self.draft("alpha")
+        self.f.load("alpha", session="s1")
+        self.assertIsNone(self.f.load("beta", session="s1"))
+        self.f.approve("alpha", "beta", "alpha", "SKILL BRIDGE (alpha + beta):\nalpha leads.")
+        self.f.load("alpha", session="s2")
+        self.assertIn("alpha leads.", self.f.load("beta", session="s2"))
+
+    def test_only_the_guarded_call_starts_claude(self):
+        src = CORE.read_text()
+        self.assertEqual(src.count("subprocess.Popen("), 2)  # run_claude, and the detached `detect` re-entry into this file
+        self.assertEqual(src.count("os.environ.get(\"TRUCE_CLAUDE\")"), 1)
 
 
 if __name__ == "__main__":
