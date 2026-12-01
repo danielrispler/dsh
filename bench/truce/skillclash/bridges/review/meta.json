@@ -1,9 +1,0 @@
-{
- "job": "review",
- "lead": "review-triage",
- "lead_letter": "A",
- "tokens": 386,
- "over_cap": false,
- "shortened": false,
- "model": null
-}

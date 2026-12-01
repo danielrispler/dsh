@@ -1,9 +1,0 @@
-{
- "job": "incident",
- "lead": "postmortem-lite",
- "lead_letter": "B",
- "tokens": 400,
- "over_cap": false,
- "shortened": false,
- "model": null
-}
