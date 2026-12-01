@@ -2,12 +2,13 @@
 
 **daniel-skill-hub** — agent skills for real engineers. Install once, use everywhere.
 
-This repo ships to two audiences:
+## Install
 
-- **Open network** — mirrored to public GitHub. Install with the public `skills` CLI.
-- **Closed network** — mirrored to internal GitLab. Install with the same public `skills` CLI pointed at the mirror via `GH_HOST` (or `grab-skills` for anon-archive installs).
+Install skills with the public `skills` CLI — pick which skills and which agents:
 
-Jump to [Open network](#open-network) or [Closed network](#closed-network).
+```bash
+npx skills@latest add danielrispler/dsh
+```
 
 ## Skills
 
@@ -44,53 +45,45 @@ On the last full run (246 runs, [`bench/truce/results.md`](bench/truce/results.m
 raised rule compliance on the SKILLCLASH suite from 77.7% to 85.8% and cut one skill taking
 over the other on 3 real skill Pairs from 26.7% to 0%; on the 2 hardest real Pairs it gave
 no gain (75.4% vs 78.5%). Samples are small (n = 10–48 per arm), so read these as directional.
+The Bridge arm's higher cost on the real Pairs ($10.41 vs $6.55) comes almost entirely from writing-skills+skill-creator, where agents with the Bridge carried out both skills' workflows (48 tool calls and 8.6 subagents per run, against 15.6 and 4.0) instead of one skill taking over; the Bridge text itself adds about 360 tokens.
 
-Skills and plugins are **separate lanes**: `grab-skills` installs skills, the marketplace
+Skills and plugins are **separate lanes**: the `skills` CLI installs skills, the marketplace
 installs plugins.
 
-Only **offline-friendly** plugins are served — nothing that needs runtime network, SaaS MCP,
-or a downloaded LSP binary. Vendored set: `code-review`, `pr-review-toolkit`, `feature-dev`,
+Vendored set: `code-review`, `pr-review-toolkit`, `feature-dev`,
 `commit-commands`, `code-modernization`, `code-simplifier`, `claude-md-management`, `hookify`,
 `skill-creator`, `plugin-dev`, `mcp-server-dev`, `agent-sdk-dev`, `security-guidance`,
 `claude-security`, `session-report`, `receipts`, `project-artifact`, `math-olympiad`,
 `explanatory-output-style`, `learning-output-style`, `frontend-design`, `claude-code-setup`,
-`ralph-loop`. **Excluded** (won't run offline): every `*-lsp`, `mcp-tunnels`, and all
-`external_plugins/*` (SaaS MCP). _Caveat: a few plugins ship hooks as shell scripts — verify
-those on the closed net's Windows shell before relying on them._
+`ralph-loop`. Not vendored: every `*-lsp`, `mcp-tunnels`, and all `external_plugins/*`.
 
 ### Auto mode (recommended, zero manual install)
 
 The checked-in [`.claude/settings.json`](.claude/settings.json) declares the marketplace
 (`extraKnownMarketplaces`) and enables every plugin (`enabledPlugins`) except those opted out in
-`scripts/gen-marketplace.sh` (`OPT_OUT`, currently `truce`, which you enable yourself). Opening `dsh` — or any
-repo carrying the same two keys — auto-installs the whole set, no per-plugin command. To wire
-another repo, copy those two keys from `dsh`'s `.claude/settings.json` into its
-`.claude/settings.json`. The marketplace `url` there must point at the internal GitLab mirror
-(currently the `// FILL ME` placeholder `https://gitlab.internal/platform/dsh.git`); set
-`DSH_GIT_URL` and re-run `scripts/gen-marketplace.sh` to bake in the real one.
+`scripts/gen-marketplace.sh` (`OPT_OUT`, currently `truce`, which you enable yourself). Opening
+`dsh` — or any repo carrying the same two keys — auto-installs the whole set, no per-plugin
+command. To wire another repo, copy those two keys from `dsh`'s `.claude/settings.json` into its
+`.claude/settings.json`.
 
-### Manual install (fallback)
+### Manual install
 
-Closed net is Windows-only; add the marketplace once, then install any plugin:
+Add the marketplace once, then install any plugin:
 
-```cmd
-/plugin marketplace add https://<host>/<namespace>/dsh.git
+```
+/plugin marketplace add danielrispler/dsh
 /plugin install code-review@dsh
 ```
 
-`/plugin marketplace add` also accepts a **local clone path** instead of a URL (fully
-air-gapped machine). Both make zero Anthropic calls. For offline resilience, set
-`CLAUDE_CODE_PLUGIN_KEEP_MARKETPLACE_ON_FAILURE=1` (keep the last-good clone if a mirror
-`git pull` fails).
+`/plugin marketplace add` also accepts a local clone path instead.
 
-### For developers (open net only)
+### Maintaining the plugins
 
 Re-vendor from upstream and regenerate the catalog + auto-install config:
 
 ```bash
-bash scripts/vendor-plugins.sh          # clone upstream, copy the offline-friendly set, strip .git
+bash scripts/vendor-plugins.sh          # clone upstream, copy the vendored set, strip .git
 bash scripts/gen-marketplace.sh         # regenerate marketplace.json + .claude/settings.json
-DSH_GIT_URL=https://<host>/<ns>/dsh.git bash scripts/gen-marketplace.sh   # bake real mirror URL
 node test.js                            # verify plugins/ ↔ marketplace.json ↔ enabledPlugins sync
 ```
 
@@ -98,19 +91,7 @@ To add one plugin by hand: drop it under `plugins/<name>/` (must contain
 `.claude-plugin/plugin.json` with matching `name`), then run `gen-marketplace.sh`. See
 [CLAUDE.md](CLAUDE.md) for the registration rules.
 
-## Open network
-
-### For users
-
-Install skills with the public `skills` CLI — pick which skills and which agents:
-
-```bash
-npx skills@latest add danielrispler/dsh
-```
-
-Closed network? See [Closed network](#closed-network) — same command, redirected via `GH_HOST`.
-
-### For developers
+## Developing skills
 
 Work against the repo directly. Link skills into Claude Code, Codex and Antigravity:
 
@@ -133,86 +114,6 @@ Buckets: `engineering`, `productivity`, `misc`, plus `in-progress` (linked draft
 
 Skills that need per-repo settings (`ship`, `release`, the explainer output folder) read them from `docs/agents/*.md`; run `/setup-dsh` once in each repo to write them. `dsh-explain-diff` and `dsh-session-brief` use the third-party [`visual-explainer`](https://github.com/nicobailon/visual-explainer) skill: install it with the `skills` CLI. See [CLAUDE.md](CLAUDE.md) for the
 registration rules (`README.md` + `plugin.json` + bucket `README.md`).
-
-## Closed network
-
-Inside a closed network there is no public GitHub or npm — the repo is mirrored to an
-internal GitLab. Use the **same public `skills` CLI** as the open network, redirected to
-the mirror with the `GH_HOST` env var (the CLI clones `https://%GH_HOST%/<owner>/<repo>.git`).
-The closed network is **Windows-only**, so commands below use Windows syntax.
-
-### For users
-
-Closed-net twin of the [open-network](#open-network) command — same CLI, host swapped.
-Replace `<host>` with the internal GitLab host and `<namespace>` with the project namespace.
-
-**Set once per machine** (persists to new terminals — reopen after running):
-
-```cmd
-setx GH_HOST <host>
-```
-
-Then reopen the terminal and install:
-
-```cmd
-npx skills@latest add <namespace>/dsh
-```
-
-Or, without persisting, set it for the current PowerShell session only:
-
-```powershell
-$env:GH_HOST="<host>"; npx skills@latest add <namespace>/dsh
-```
-
-The mirror project must be anonymously HTTPS-clonable; otherwise the CLI falls back to
-`gh`/SSH (set `GIT_SSH_COMMAND`/creds).
-
-**Alternative — `grab-skills`** (anon-archive install, no git needed): downloads the repo
-archive over public-read HTTP and shows a grouped picker of the skills, copying chosen dirs into `~/.claude/skills`. Run from the internal npm
-mirror:
-
-```bash
-npx @internal/grab-skills                 # picker → ~/.claude/skills
-npx @internal/grab-skills --dest <dir>    # install elsewhere
-npx @internal/grab-skills --ref <branch>  # pull a non-default branch
-```
-
-Space toggles a skill, enter confirms. Picking zero is fine. Deprecated and in-progress
-skills are never offered. Requires Node ≥18 and `tar` on PATH.
-
-### For developers
-
-The CLI lives at the repo root: [`cli.js`](cli.js), [`package.json`](package.json),
-[`test.js`](test.js).
-
-Before publishing, set the two GitLab constants at the top of `cli.js` (marked `// FILL ME`),
-or export them as env vars:
-
-| Constant | Env | Meaning | Example |
-|----------|-----|---------|---------|
-| `GITLAB_BASE` | `GITLAB_BASE` | Internal GitLab origin | `https://gitlab.internal` |
-| `PROJECT_PATH` | `SKILLS_PROJECT` | `namespace/project` | `platform/skills` |
-| — | `SKILLS_REF` | Default ref (else `main`) | `main` |
-
-Also confirm the internal package scope and mirror URL in `package.json`
-(`name`, `publishConfig.registry`).
-
-Archive URL used: `{GITLAB_BASE}/{PROJECT_PATH}/-/archive/{REF}/{repo}-{REF}.tar.gz`,
-piped through `tar xz --strip-components=1` (strips GitLab's `project-ref-<sha>` top dir).
-
-Verify:
-
-```bash
-node test.js                              # offline scan + frontmatter parse + exclusion/dedup
-GITLAB_BASE=… SKILLS_PROJECT=… node cli.js --dest /tmp/skilltest   # inside the net: live picker
-curl -sI "{GITLAB_BASE}/{PROJECT_PATH}/-/archive/main/skills-main.tar.gz"  # expect 200, no token
-```
-
-Then publish to the internal mirror (`npm publish`) and `npx @internal/grab-skills` from a
-clean machine.
-
-External skills are copied as-is — only the skill folder lands in `~/.claude/skills/<name>`;
-their own `install.sh`/plugin wiring is not run.
 
 ## License
 
