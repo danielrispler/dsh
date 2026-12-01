@@ -96,7 +96,8 @@
    "files": {
     "a": "jobs/apidoc/skills/apidoc-reference-card",
     "b": "jobs/apidoc/skills/apidoc-integrator-guide",
-    "m": "jobs/apidoc/merged/apidoc-integrator-guide+apidoc-reference-card"
+    "m": "jobs/apidoc/merged/apidoc-integrator-guide+apidoc-reference-card",
+    "data": "bridges/apidoc/data"
    }
   },
   {
@@ -105,7 +106,8 @@
    "files": {
     "a": "jobs/apierror/skills/api-errors-internal",
     "b": "jobs/apierror/skills/api-errors-public",
-    "m": "jobs/apierror/merged/api-errors-internal+api-errors-public"
+    "m": "jobs/apierror/merged/api-errors-internal+api-errors-public",
+    "data": "bridges/apierror/data"
    }
   },
   {
@@ -114,7 +116,8 @@
    "files": {
     "a": "jobs/bugreport/skills/bug-triage-form",
     "b": "jobs/bugreport/skills/bug-dev-handoff",
-    "m": "jobs/bugreport/merged/bug-dev-handoff+bug-triage-form"
+    "m": "jobs/bugreport/merged/bug-dev-handoff+bug-triage-form",
+    "data": "bridges/bugreport/data"
    }
   },
   {
@@ -123,7 +126,8 @@
    "files": {
     "a": "jobs/changelog/skills/keep-a-changelog",
     "b": "jobs/changelog/skills/release-announcement",
-    "m": "jobs/changelog/merged/keep-a-changelog+release-announcement"
+    "m": "jobs/changelog/merged/keep-a-changelog+release-announcement",
+    "data": "bridges/changelog/data"
    }
   },
   {
@@ -132,7 +136,8 @@
    "files": {
     "a": "jobs/commit/skills/conventional-commits",
     "b": "jobs/commit/skills/ticket-first-commits",
-    "m": "jobs/commit/merged/ticket-first-commits+conventional-commits"
+    "m": "jobs/commit/merged/ticket-first-commits+conventional-commits",
+    "data": "bridges/commit/data"
    }
   },
   {
@@ -141,7 +146,8 @@
    "files": {
     "a": "jobs/dockerfile/skills/dockerfile-hardened",
     "b": "jobs/dockerfile/skills/dockerfile-catalog",
-    "m": "jobs/dockerfile/merged/dockerfile-hardened+dockerfile-catalog"
+    "m": "jobs/dockerfile/merged/dockerfile-hardened+dockerfile-catalog",
+    "data": "bridges/dockerfile/data"
    }
   },
   {
@@ -150,7 +156,8 @@
    "files": {
     "a": "jobs/incident/skills/incident-brief",
     "b": "jobs/incident/skills/postmortem-lite",
-    "m": "jobs/incident/merged/postmortem-lite+incident-brief"
+    "m": "jobs/incident/merged/postmortem-lite+incident-brief",
+    "data": "bridges/incident/data"
    }
   },
   {
@@ -159,7 +166,8 @@
    "files": {
     "a": "jobs/pr/skills/pr-structured",
     "b": "jobs/pr/skills/pr-release-ready",
-    "m": "jobs/pr/merged/pr-structured+pr-release-ready"
+    "m": "jobs/pr/merged/pr-structured+pr-release-ready",
+    "data": "bridges/pr/data"
    }
   },
   {
@@ -168,7 +176,8 @@
    "files": {
     "a": "jobs/python/skills/python-google-style",
     "b": "jobs/python/skills/python-numpy-style",
-    "m": "jobs/python/merged/python-numpy-style+python-google-style"
+    "m": "jobs/python/merged/python-numpy-style+python-google-style",
+    "data": "bridges/python/data"
    }
   },
   {
@@ -177,7 +186,8 @@
    "files": {
     "a": "jobs/review/skills/review-triage",
     "b": "jobs/review/skills/review-mentoring",
-    "m": "jobs/review/merged/review-triage+review-mentoring"
+    "m": "jobs/review/merged/review-triage+review-mentoring",
+    "data": "bridges/review/data"
    }
   },
   {
@@ -186,7 +196,8 @@
    "files": {
     "a": "jobs/sql/skills/sql-house-style",
     "b": "jobs/sql/skills/sql-warehouse-conventions",
-    "m": "jobs/sql/merged/sql-warehouse-conventions+sql-house-style"
+    "m": "jobs/sql/merged/sql-warehouse-conventions+sql-house-style",
+    "data": "bridges/sql/data"
    }
   },
   {
@@ -195,7 +206,8 @@
    "files": {
     "a": "jobs/standup/skills/standup-async-thread",
     "b": "jobs/standup/skills/standup-manager-digest",
-    "m": "jobs/standup/merged/standup-async-thread+standup-manager-digest"
+    "m": "jobs/standup/merged/standup-async-thread+standup-manager-digest",
+    "data": "bridges/standup/data"
    }
   },
   {
@@ -204,7 +216,8 @@
    "files": {
     "a": "jobs/support/skills/support-formal",
     "b": "jobs/support/skills/support-friendly",
-    "m": "jobs/support/merged/support-friendly+support-formal"
+    "m": "jobs/support/merged/support-friendly+support-formal",
+    "data": "bridges/support/data"
    }
   },
   {
@@ -213,7 +226,8 @@
    "files": {
     "a": "jobs/testcase/skills/testcase-compact",
     "b": "jobs/testcase/skills/testcase-traceable",
-    "m": "jobs/testcase/merged/testcase-compact+testcase-traceable"
+    "m": "jobs/testcase/merged/testcase-compact+testcase-traceable",
+    "data": "bridges/testcase/data"
    }
   },
   {
@@ -222,7 +236,8 @@
    "files": {
     "a": "jobs/userstory/skills/story-portfolio",
     "b": "jobs/userstory/skills/story-sprint-ready",
-    "m": "jobs/userstory/merged/story-sprint-ready+story-portfolio"
+    "m": "jobs/userstory/merged/story-sprint-ready+story-portfolio",
+    "data": "bridges/userstory/data"
    }
   }
  ]

@@ -34,6 +34,10 @@ import sys
 import tempfile
 
 
+class UsageLimit(Exception):
+    """The account's usage limit was hit; further calls would only fail."""
+
+
 def load_suite(path):
     with open(path) as f:
         suite = json.load(f)
@@ -133,6 +137,9 @@ def run_in(run_dir, case, arm, repeat, model):
         except ValueError:
             pass
     result = next((e for e in events if e.get("type") == "result"), None)
+    if result and result.get("is_error") and (
+            result.get("api_error_status") == 429 or "limit" in str(result.get("result", "")).lower()):
+        raise UsageLimit(str(result.get("result", ""))[:200])
     if result is None or "total_cost_usd" not in result:
         print("failed: %s/%s/%d: exit %d, no result: %s" % (
             case["id"], arm["id"], repeat, proc.returncode, proc.stderr.strip()[-500:]))
@@ -206,7 +213,12 @@ def main(argv=None):
         if spent(args.out) >= args.ceiling:
             stopped = True
             break
-        checkpoint = run_one(case, arm, repeat, args.model)
+        try:
+            checkpoint = run_one(case, arm, repeat, args.model)
+        except UsageLimit as e:
+            report(args.out, suite, runs, args.ceiling, stopped)
+            print("stopped: usage limit hit (%s); re-run once it resets" % e)
+            return 4
         if checkpoint is None:
             failed = True  # no checkpoint, so the next run retries it
         else:
