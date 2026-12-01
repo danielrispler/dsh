@@ -10,14 +10,15 @@ Arguments: `$ARGUMENTS`
 
 ## No arguments: review
 
-1. Run `truce status`. It prints JSON: `pending` (Clashes, each `skills` and `reason`), `stale` (Bridges whose skill changed, each `skills` and `lead`), `unavailable`, `bridges`, `allows`, `bridge_files` (each approved Bridge: `skills`, `path`, `tokens`, `over_cap`).
-2. Print each `pending` Pair as `<a> + <b>: <reason>`, then each `stale` Pair as `<a> + <b>: Stale, a skill changed since approval`.
-3. When `unavailable` is above 0, print `N Pairs use skills not available here`.
-4. Print one status line: `truce: <bridges> approved Bridges, <allows> Allows`.
-5. Print each `bridge_files` entry as `Bridge <a> + <b>: <path>` (it can be edited by hand); when `over_cap`, add `, over the cap at <tokens> tokens, still injected`.
-6. When `pending` and `stale` are both empty, add: nothing is pending, and a Bridge can still be made by hand with `/truce <a> <b>`.
+1. Run `truce status`. It prints JSON: `pending` (Clashes, each `skills` and `reason`), `stale` (Bridges whose skill changed, each `skills` and `lead`), `missing_bridges` (bridged Pairs whose Bridge file is missing or empty, each `skills` and `path`), `corrupt` (paths of unreadable records truce moved aside), `unavailable`, `bridges`, `allows`, `bridge_files` (each approved Bridge: `skills`, `path`, `tokens`, `over_cap`).
+2. Print each `pending` Pair as `<a> + <b>: <reason>`, then each `stale` Pair as `<a> + <b>: Stale, a skill changed since approval`, then each `missing_bridges` Pair as `<a> + <b>: Bridge file missing or empty at <path>, nothing is injected; run /truce <a> <b> to redraft it`.
+3. For each `corrupt` path print `Unreadable record moved aside: <path>. The Pair will be checked again; delete the file to clear this notice.`
+4. When `unavailable` is above 0, print `N Pairs use skills not available here`.
+5. Print one status line: `truce: <bridges> approved Bridges, <allows> Allows`.
+6. Print each `bridge_files` entry as `Bridge <a> + <b>: <path>` (it can be edited by hand); when `over_cap`, add `, over the cap at <tokens> tokens, still injected`.
+7. When `pending`, `stale`, `missing_bridges` and `corrupt` are all empty, add: nothing is pending, and a Bridge can still be made by hand with `/truce <a> <b>`.
 
-Done when steps 2 to 6 are printed from the JSON, with nothing invented.
+Done when steps 2 to 7 are printed from the JSON, with nothing invented.
 
 ## `allow <a> <b>`
 

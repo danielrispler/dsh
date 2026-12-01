@@ -15,13 +15,20 @@ from pathlib import Path
 
 CORE = Path(__file__).resolve().parents[1] / "core" / "truce.py"
 
-# A stand-in for `claude`: records each call as calls/<pid>.json, then acts as STUB_* variables say.
+# A stand-in for `claude`: records each call as calls/<pid>.json, creates the session folder real
+# `claude -p` creates under <config>/projects even with --no-session-persistence (as #25's stub does),
+# then acts as STUB_* variables say.
 STUB = """#!%s
-import json, os, signal, sys, time
+import json, os, re, signal, sys, time
 d = os.environ["STUB_DIR"]
+config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.environ["HOME"], ".claude")
+session = os.path.join(config, "projects", re.sub(r"[^A-Za-z0-9]", "-", os.getcwd()))
 call = {"argv": sys.argv[1:], "cwd": os.getcwd(), "cwd_entries": os.listdir("."), "stdin": sys.stdin.read(),
-        "pid": os.getpid(), "ppid": os.getppid(),
+        "pid": os.getpid(), "ppid": os.getppid(), "session": session,
         "env": {k: os.environ.get(k) for k in ("CLAUDECODE", "TRUCE_INTERNAL")}}
+os.makedirs(session, exist_ok=True)
+with open(os.path.join(session, "session.jsonl"), "w") as f:
+    f.write("{}\\n")
 with open(os.path.join(d, "calls", "%%d.json" %% os.getpid()), "w") as f:
     json.dump(call, f)
 while os.environ.get("STUB_WAIT") and not os.path.exists(os.path.join(d, "release")):
@@ -123,7 +130,8 @@ class Fixture:
                           "agent_type": agent_type, "agent_id": agent_id}, **extra_env)
 
     def env(self, **extra):
-        env = {k: v for k, v in os.environ.items() if k not in ("TRUCE_INTERNAL", "CI", "CLAUDE_PLUGIN_DATA")}
+        drop = ("TRUCE_INTERNAL", "CI", "CLAUDE_PLUGIN_DATA", "CLAUDE_CONFIG_DIR")  # never the real config folder
+        env = {k: v for k, v in os.environ.items() if k not in drop}
         env["HOME"] = str(self.home)
         env["CLAUDE_PLUGIN_DATA"] = str(self.data)
         env["TMPDIR"] = str(self.tmp)  # model-call folders a crashed Detector leaves behind go with the fixture
@@ -1139,6 +1147,114 @@ class StateCommandsTest(unittest.TestCase):
         self.assertEqual(self.f.show("alpha", "beta")["state"], "allowed")
         self.assertEqual(len(self.f.calls()), before)
         self.assertEqual(self.status()["pending"], [])
+
+
+class CorruptStateTest(unittest.TestCase):
+    """Broken state is never treated as empty: it is moved aside, logged and reported by `status`."""
+
+    def setUp(self):
+        self.f = Fixture()
+        self.addCleanup(self.f.cleanup)
+        self.f.personal_skill("alpha")
+        self.f.personal_skill("beta")
+
+    def status(self):
+        p = self.f.run(["status"])
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return json.loads(p.stdout)
+
+    def corrupt_record(self, a, b, text):
+        """Overwrite the Pair's record (stored beside its Bridge file, per #14) with `text`."""
+        self.f.approve(a, b, a, "%s leads.\n" % a)
+        record = Path(self.f.show(a, b)["bridge_path"]).with_suffix(".json")
+        record.write_text(text)
+
+    def test_garbage_record_is_moved_aside_logged_reported_and_the_pair_is_re_detected(self):
+        self.corrupt_record("alpha", "beta", "{not json at all")
+        self.f.answer("CLASH", 0.8, "alpha asks first, beta builds first")
+        self.f.load("alpha")
+        self.assertIsNone(self.f.load("beta"))
+
+        rec = self.f.wait_state("alpha", "beta", "clash")
+        self.assertEqual(rec["reason"], "alpha asks first, beta builds first")
+        [moved] = self.status()["corrupt"]
+        self.assertEqual(Path(moved).read_text(), "{not json at all")
+        self.assertTrue(any("alpha+beta" in line for line in self.f.error_lines()), self.f.error_lines())
+
+    def test_status_moves_a_record_of_the_wrong_shape_aside_and_deleting_it_clears_the_notice(self):
+        self.corrupt_record("alpha", "beta", '{"skills": ["alpha", "beta"], "state": "maybe"}')
+        st = self.status()
+        [moved] = st["corrupt"]
+        self.assertEqual(st["bridges"], 0)
+        self.assertEqual(self.status()["corrupt"], [moved])  # reported for as long as the file is there
+
+        os.remove(moved)
+        self.assertEqual(self.status()["corrupt"], [])
+        self.assertEqual(len(self.f.error_lines()), 1)
+
+    def test_missing_or_empty_bridge_file_is_reported_not_injected(self):
+        for i, damage in enumerate((lambda p: p.unlink(), lambda p: p.write_text(" \n"))):
+            a, b = "a%d" % i, "b%d" % i
+            self.f.personal_skill(a)
+            self.f.personal_skill(b)
+            self.f.approve(a, b, a, "%s leads.\n" % a)
+            bridge = Path(self.f.show(a, b)["bridge_path"])
+            damage(bridge)
+
+            self.f.load(a, session="s%d" % i)
+            self.assertIsNone(self.f.load(b, session="s%d" % i))
+            self.assertIn({"skills": [a, b], "path": str(bridge)}, self.status().get("missing_bridges", []))
+            self.assertEqual(self.f.show(a, b)["state"], "bridged")
+
+
+class HousekeepingTest(unittest.TestCase):
+    """The error log stays under 1 MB, old session state is pruned, model calls leave no session folder."""
+
+    def setUp(self):
+        self.f = Fixture()
+        self.addCleanup(self.f.cleanup)
+        self.f.personal_skill("alpha")
+        self.f.personal_skill("beta")
+
+    def test_error_log_of_a_few_huge_lines_still_stays_under_1_mb(self):
+        self.f.data.mkdir()
+        (self.f.data / "errors.log").write_text("".join("old %d %s\n" % (i, "x" * 600000) for i in range(4)))
+        self.f.stub_env["STUB_OUT"] = "no answer"
+        self.f.load("alpha")
+        self.f.load("beta")
+        self.f.wait(lambda: "detector alpha+beta" in self.f.error_lines()[-1], "the new error-log line")
+        self.assertLessEqual((self.f.data / "errors.log").stat().st_size, 1024 * 1024)
+
+    def test_session_state_older_than_7_days_is_pruned_when_a_hook_writes(self):
+        self.f.approve("alpha", "beta", "alpha", "Alpha leads.\n")
+        day = 24 * 3600
+        for session in ("old", "recent"):
+            self.f.load("alpha", session=session)
+            self.assertIn("Alpha leads.", self.f.load("beta", session=session))
+        self.f.load("alpha", session="recent", TRUCE_NOW=str(time.time() + 2 * day))  # "recent" was active since
+
+        later = str(time.time() + 8 * day)
+        self.f.load("alpha", session="other", TRUCE_NOW=later)
+        self.assertIsNone(self.f.load("beta", session="recent", TRUCE_NOW=later))  # 6 days idle: kept
+        self.f.load("alpha", session="old", TRUCE_NOW=later)
+        self.assertEqual(self.f.load("beta", session="old", TRUCE_NOW=later), "Alpha leads.")  # 8 days idle: pruned
+
+    def test_a_model_call_removes_the_session_folder_it_created_and_only_that_one(self):
+        alpha = self.f.home / ".claude" / "skills" / "alpha" / "SKILL.md"
+        beta = self.f.home / ".claude" / "skills" / "beta" / "SKILL.md"
+        cases = [(self.f.home / ".claude", {}, "CLASH"),
+                 (self.f.tmp / "config", {"CLAUDE_CONFIG_DIR": str(self.f.tmp / "config")}, "garbage")]
+        for config, env, answer in cases:
+            with self.subTest(config=config, answer=answer):
+                projects = config / "projects"
+                (projects / "-Users-someone-work-project").mkdir(parents=True)
+                self.f.stub_env["STUB_OUT"] = json.dumps({"verdict": answer, "confidence": 0.9, "reason": "r"})
+                before = len(self.f.calls())
+                self.f.run(["detect", "alpha", str(alpha), "beta", str(beta)], **env)
+
+                [call] = self.f.calls()[before:]
+                self.assertEqual(Path(call["session"]).parent, projects)
+                self.assertEqual(os.listdir(projects), ["-Users-someone-work-project"])
 
 
 class DraftTest(unittest.TestCase):
