@@ -35,10 +35,11 @@ _Skills for daily non-code workflow tools._
 ## Full plugins (marketplace)
 
 Beyond skills, `dsh` is also a Claude Code **plugin marketplace**. `plugins/` holds full
-plugins (commands + agents + hooks + skills) vendored from
+plugins (commands + agents + hooks + skills), most vendored from
 [`anthropics/claude-plugins-official`](https://github.com/anthropics/claude-plugins-official),
 and the repo's [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json) is the
-authoritative catalog (23 plugins). Skills and plugins are **separate lanes** — `grab-skills`
+authoritative catalog (24 plugins). One is first-party: `truce`, which detects skills whose
+instructions clash and injects a Bridge you approve (`/truce`); its benchmark lives in `bench/truce/`. Skills and plugins are **separate lanes** — `grab-skills`
 installs skills, the marketplace installs plugins.
 
 Only **offline-friendly** plugins are served — nothing that needs runtime network, SaaS MCP,
@@ -54,7 +55,8 @@ those on the closed net's Windows shell before relying on them._
 ### Auto mode (recommended, zero manual install)
 
 The checked-in [`.claude/settings.json`](.claude/settings.json) declares the marketplace
-(`extraKnownMarketplaces`) and enables every plugin (`enabledPlugins`). Opening `dsh` — or any
+(`extraKnownMarketplaces`) and enables every plugin (`enabledPlugins`) except those opted out in
+`scripts/gen-marketplace.sh` (`OPT_OUT`, currently `truce`, which you enable yourself). Opening `dsh` — or any
 repo carrying the same two keys — auto-installs the whole set, no per-plugin command. To wire
 another repo, copy those two keys from `dsh`'s `.claude/settings.json` into its
 `.claude/settings.json`. The marketplace `url` there must point at the internal GitLab mirror
