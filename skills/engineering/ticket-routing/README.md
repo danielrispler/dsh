@@ -2,7 +2,7 @@
 
 An add-on for ticket workflows: it gives every ticket a **route** (a difficulty tier and a reasoning effort) when the breakdown is drafted, and makes the implementer for each ticket run on the model that tier maps to. Easy tickets run on cheaper models; risky ones stay on the strongest.
 
-It was built to sit beside [Matt Pocock's skills](https://github.com/mattpocock/skills) (`to-tickets`, `implement-spec`, `implement`) without replacing them. Keep those installed; this skill adds the route line to the tickets `to-tickets` drafts, and tells `implement-spec` / `implement` which model and effort to spawn each implementer with. It works with any ticket skill that drafts a breakdown and spawns implementers.
+It was built to sit beside [Matt Pocock's skills](https://github.com/mattpocock/skills) (`to-tickets`, `implement-spec`, `implement`) without replacing them. Keep those installed; this skill adds the route line to the tickets `to-tickets` drafts, tells `implement-spec` which model and effort to spawn each implementer with, and has `implement` check that your session's model and effort match the ticket's route before it starts. It works with any ticket skill that drafts a breakdown and spawns implementers.
 
 ## Install
 
@@ -17,7 +17,7 @@ npx skills add danielrispler/dsh --skill ticket-routing
 - **`strong`**: touches a risk area (persistence, stored or wire types, queues, concurrency, a trust boundary, risky UI) or leaves design open.
 - **`human`**: only you can do it; no implementer is spawned.
 
-Effort is `medium`, raised to `high` only for a named risk area or an untested edge case. A failed implementer is retried once, then escalated one tier up. Each ticket closes with a `Route outcome:` line recording every attempt, so you can check how the routing performs in your repo.
+Effort is `medium`, raised to `high` only for a named risk area or an untested edge case. A failed test check is retried once, then escalated one tier up; an implementer that errors escalates at once. Each ticket closes with a `Route outcome:` line recording every attempt, so you can check how the routing performs in your repo.
 
 The routes appear in the breakdown you approve, so you can change any of them before work starts.
 
@@ -47,11 +47,11 @@ and `reasoning_effort` from the ticket's route (`medium` or `high`).
 
 Replace the placeholders with model names your Codex install offers.
 
-**Routing needs subagents.** The model can only change between tickets when each ticket runs in its own spawned subagent (`implement-spec` does this; in Codex, `spawn_agent` per ticket). A run that works through tickets one after another in a single session stays on one model, and the routes are then only labels.
+**Routing needs subagents.** The model can only change between tickets when each ticket runs in its own spawned subagent (`implement-spec` does this; in Codex, `spawn_agent` per ticket). With `implement`, one ticket runs in your own session, so switch its model and effort to the route's before starting. A run that works through tickets one after another in a single session stays on one model, and the routes are then only labels.
 
 ## Status and evidence
 
-From one repo over six days (186 routed tickets, Claude Code):
+From one repo over six days (186 routed tickets; `strong` and `medium` on Claude Code, `cheap` on OpenCode):
 
 | First tier | Tickets | Passed first try | Escalated |
 |---|---|---|---|
