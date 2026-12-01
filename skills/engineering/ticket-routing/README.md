@@ -4,6 +4,8 @@ An add-on for ticket workflows: it gives every ticket a **route** (a difficulty 
 
 It was built to sit beside [Matt Pocock's skills](https://github.com/mattpocock/skills) (`to-tickets`, `implement-spec`, `implement`) without replacing them. Keep those installed; this skill adds the route line to the tickets `to-tickets` drafts, tells `implement-spec` which model and effort to spawn each implementer with, and has `implement` check that your session's model and effort match the ticket's route before it starts. It works with any ticket skill that drafts a breakdown and spawns implementers.
 
+On one repo over six days, **80 of 186 tickets passed on the first try on a model cheaper than Opus**, and no ticket failed a test. Details and limits are in [Status and evidence](#status-and-evidence).
+
 ## Install
 
 ```sh
@@ -61,8 +63,16 @@ From one repo over six days (186 routed tickets; `strong` and `medium` on Claude
 
 No attempt failed a test; every `cheap` failure was a tool error or a silent worker, mostly from free-tier limits.
 
+`cheap` on Haiku, a later trial: 9 of those `cheap` tickets re-run on Haiku at effort `medium`, each from the commit its original implementer started from, then graded with the original fix's tests:
+
+| Tickets | Passed | Failed |
+|---|---|---|
+| 6 that failed on free models, 3 that passed | 8 | 1 |
+
+The failure passed its own check but missed a case its ticket stated, so escalation could not catch it. It had been routed `cheap · effort high` for exactly that kind of subtle case; under today's rules, a route that needs effort `high` is not `cheap`, so it would run on `medium`.
+
 Limits, plainly:
 
-- **`cheap` is untested on Haiku.** The data above ran it on free OpenCode models. Escalation is the safety net: a failed `cheap` ticket moves to `medium` and is retried. A Haiku trial is under way.
+- **`cheap` on Haiku rests on 9 re-run tickets**, not a live run. Escalation catches a `cheap` worker that errors or fails a test, not one that passes its tests while missing a criterion; that is the final review's job.
 - **`strong` was never tried on a cheaper model**, so this does not show that every `strong` route needed one.
 - **No cost comparison.** This shows the routed models handled their tickets, not how much routing saves against running everything on one model.
