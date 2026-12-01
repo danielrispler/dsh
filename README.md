@@ -39,7 +39,11 @@ plugins (commands + agents + hooks + skills), most vendored from
 [`anthropics/claude-plugins-official`](https://github.com/anthropics/claude-plugins-official),
 and the repo's [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json) is the
 authoritative catalog (24 plugins). One is first-party: `truce`, which detects skills whose
-instructions clash and injects a Bridge you approve (`/truce`); its benchmark lives in `bench/truce/`. Skills and plugins are **separate lanes** — `grab-skills`
+instructions clash and injects a Bridge you approve (`/truce`); its benchmark lives in `bench/truce/`.
+On the last full run (246 runs, [`bench/truce/results.md`](bench/truce/results.md)) a Bridge
+raised rule compliance on the SKILLCLASH suite from 77.7% to 85.8% and cut one skill taking
+over the other on 3 real skill Pairs from 26.7% to 0%; on the 2 hardest real Pairs it gave
+no gain (75.4% vs 78.5%). Samples are small (n = 10–48 per arm), so read these as directional. Skills and plugins are **separate lanes** — `grab-skills`
 installs skills, the marketplace installs plugins.
 
 Only **offline-friendly** plugins are served — nothing that needs runtime network, SaaS MCP,
