@@ -39,13 +39,9 @@ Beyond skills, `dsh` is also a Claude Code **plugin marketplace**. `plugins/` ho
 plugins (commands + agents + hooks + skills), most vendored from
 [`anthropics/claude-plugins-official`](https://github.com/anthropics/claude-plugins-official),
 and the repo's [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json) is the
-authoritative catalog (24 plugins). One is first-party: `truce`, which detects skills whose
-instructions clash and injects a Bridge you approve (`/truce`); its benchmark lives in `bench/truce/`.
-On the last full run (246 runs, [`bench/truce/results.md`](bench/truce/results.md)) a Bridge
-raised rule compliance on the SKILLCLASH suite from 77.7% to 85.8% and cut one skill taking
-over the other on 3 real skill Pairs from 26.7% to 0%; on the 2 hardest real Pairs it gave
-no gain (75.4% vs 78.5%). Samples are small (n = 10–48 per arm), so read these as directional.
-The Bridge arm's higher cost on the real Pairs ($10.41 vs $6.55) comes almost entirely from writing-skills+skill-creator, where agents with the Bridge carried out both skills' workflows (48 tool calls and 8.6 subagents per run, against 15.6 and 4.0) instead of one skill taking over; the Bridge text itself adds about 360 tokens.
+authoritative catalog (23 plugins). `truce`, which settles contradictions between skills,
+now lives in its own repo and marketplace:
+[`danielrispler/skill-truce`](https://github.com/danielrispler/skill-truce).
 
 Skills and plugins are **separate lanes**: the `skills` CLI installs skills, the marketplace
 installs plugins.
@@ -61,7 +57,7 @@ Vendored set: `code-review`, `pr-review-toolkit`, `feature-dev`,
 
 The checked-in [`.claude/settings.json`](.claude/settings.json) declares the marketplace
 (`extraKnownMarketplaces`) and enables every plugin (`enabledPlugins`) except those opted out in
-`scripts/gen-marketplace.sh` (`OPT_OUT`, currently `truce`, which you enable yourself). Opening
+`scripts/gen-marketplace.sh` (`OPT_OUT`, currently empty). Opening
 `dsh` — or any repo carrying the same two keys — auto-installs the whole set, no per-plugin
 command. To wire another repo, copy those two keys from `dsh`'s `.claude/settings.json` into its
 `.claude/settings.json`.

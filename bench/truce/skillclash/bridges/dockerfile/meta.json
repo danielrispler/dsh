@@ -1,9 +1,0 @@
-{
- "job": "dockerfile",
- "lead": "dockerfile-hardened",
- "lead_letter": "A",
- "tokens": 335,
- "over_cap": false,
- "shortened": false,
- "model": null
-}
