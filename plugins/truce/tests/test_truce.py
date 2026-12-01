@@ -61,6 +61,8 @@ def bash():
 # then acts as STUB_* variables say.
 STUB = """#!%s
 import json, os, re, signal, sys, time
+for stream in (sys.stdin, sys.stdout):  # claude speaks UTF-8 on every OS
+    stream.reconfigure(encoding="utf-8")
 d = os.environ["STUB_DIR"]
 config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.environ["HOME"], ".claude")
 session = os.path.join(config, "projects", re.sub(r"[^A-Za-z0-9]", "-", os.getcwd()))
@@ -70,7 +72,7 @@ call = {"argv": sys.argv[1:], "cwd": os.getcwd(), "cwd_entries": os.listdir(".")
 os.makedirs(session, exist_ok=True)
 with open(os.path.join(session, "session.jsonl"), "w") as f:
     f.write("{}\\n")
-with open(os.path.join(d, "calls", "%%d.json" %% os.getpid()), "w") as f:
+with open(os.path.join(d, "calls", "%%020d-%%d.json" %% (time.time_ns(), os.getpid())), "w") as f:
     json.dump(call, f)
 while os.environ.get("STUB_WAIT") and not os.path.exists(os.path.join(d, "release")):
     time.sleep(0.05)
@@ -191,7 +193,7 @@ class Fixture:
     def run(self, args, stdin="", **extra_env):
         return subprocess.run(
             [sys.executable, str(CORE)] + list(args),
-            input=stdin, capture_output=True, text=True, cwd=str(self.cwd), env=self.env(**extra_env),
+            input=stdin, capture_output=True, text=True, encoding="utf-8", cwd=str(self.cwd), env=self.env(**extra_env),
         )
 
     def load_event(self, skill, session="sess-1", agent=None):
@@ -594,7 +596,8 @@ class TruceTest(unittest.TestCase):
         command = [h["command"] for e in hooks if e["matcher"] == ("Read" if mode == "read" else "Skill")
                    for h in e["hooks"]][0]
         command = command.replace("${CLAUDE_PLUGIN_ROOT}", CORE.parents[1].as_posix())
-        p = subprocess.run([bash(), "-c", command], input=json.dumps(event), capture_output=True, text=True, env=env)
+        p = subprocess.run([bash(), "-c", command], input=json.dumps(event), capture_output=True, text=True,
+                           encoding="utf-8", env=env)
         self.assertEqual(p.returncode, 0, p.stderr)
         return log.read_text().split() if log.exists() else []
 
@@ -619,6 +622,26 @@ class TruceTest(unittest.TestCase):
         ran = self.run_launcher("hook", {"hook_event_name": "SessionStart"},
                                 {alias: ["python3"], self.f.tmp / "bin": ["python"]})
         self.assertEqual(ran, ["python"])
+
+    def test_the_skill_runs_core_commands_through_the_launcher(self):
+        skill = (CORE.parents[1] / "skills" / "truce" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn('bash "${CLAUDE_PLUGIN_ROOT}/hooks/run.sh" <command>', skill)
+        self.f.personal_skill("alpha")
+        self.f.personal_skill("beta")
+        launcher = (CORE.parents[1] / "hooks" / "run.sh").as_posix()
+        p = subprocess.run([bash(), launcher, "approve", "alpha", "beta", "--lead", "alpha"], input="Alpha leads.\n",
+                           capture_output=True, text=True, encoding="utf-8", cwd=str(self.f.cwd), env=self.f.env())
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(self.f.show("alpha", "beta")["state"], "bridged")
+
+    def test_non_ascii_bridge_text_round_trips(self):
+        self.f.personal_skill("alpha")
+        self.f.personal_skill("beta")
+        text = "Alpha leads \u2192 ask first \u2014 tokens \u00f7 4, \u201cquoted\u201d.\n"
+        p = self.f.approve("alpha", "beta", "alpha", text)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.f.load("alpha")
+        self.assertIn(text.strip(), self.f.load("beta"))
 
     def test_names_with_either_path_separator_resolve_to_nothing(self):
         self.f.personal_skill("alpha")
@@ -1626,7 +1649,7 @@ class PromptDocsTest(unittest.TestCase):
         spec.loader.exec_module(core)
         for const, doc in self.COPIES.items():
             with self.subTest(const):
-                text = (self.DOCS / doc).read_text()
+                text = (self.DOCS / doc).read_text(encoding="utf-8")
                 # The same extraction as bench/truce/skillclash/gen_bridges.py's prompt_template.
                 prompt = re.search(r"## Prompt\n\n```text\n(.*?)\n```", text, re.S).group(1)
                 self.assertEqual(getattr(core, const), prompt + "\n")

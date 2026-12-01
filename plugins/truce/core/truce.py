@@ -123,7 +123,7 @@ def project_dirs(cwd):
 
 def _read_json_file(path):
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             doc = json.load(f)
         return doc if isinstance(doc, dict) else {}
     except (OSError, ValueError):
@@ -183,7 +183,7 @@ def agent_roots(cwd):
 def frontmatter_skills(path):
     """The `skills:` list of an agent definition's frontmatter (block or inline list); [] when absent."""
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             lines = f.read().splitlines()
     except OSError:
         return []
@@ -343,7 +343,7 @@ class Store:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".tmp-")
         try:
-            with os.fdopen(fd, "w") as f:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
                 f.write(text)
             os.replace(tmp, path)
         except BaseException:
@@ -355,7 +355,7 @@ class Store:
 
     def _read_json(self, path):
         try:
-            with open(path) as f:
+            with open(path, encoding="utf-8") as f:
                 return json.load(f)
         except FileNotFoundError:
             return None
@@ -432,7 +432,7 @@ class Store:
 
     def get_bridge(self, a, b):
         try:
-            with open(self.bridge_path(a, b)) as f:
+            with open(self.bridge_path(a, b), encoding="utf-8") as f:
                 return f.read()
         except FileNotFoundError:
             return None
@@ -495,7 +495,7 @@ class Store:
         """Append one line; call while holding the lock."""
         path = self._path("errors.log")
         try:
-            with open(path) as f:
+            with open(path, encoding="utf-8") as f:
                 text = f.read()
         except FileNotFoundError:
             text = ""
@@ -526,7 +526,7 @@ class Store:
         """Release the Pair's in-flight lock if it is still ours. Call under the lock."""
         path = self._inflight_path(a, b)
         try:
-            with open(path) as f:
+            with open(path, encoding="utf-8") as f:
                 if f.read() == token:
                     os.unlink(path)
         except FileNotFoundError:
@@ -535,9 +535,8 @@ class Store:
     def take_slot(self):
         """Return an open file holding one of the Detector slots, or None if all are taken.
 
-        A slot is a lock on slots/<n>. On macOS and Linux the Detector inherits the open file, so the slot
-        is held for as long as that process lives, and freed however it exits. Windows can't pass a lock
-        to a child, so there the Detector locks the slot again itself (hold_slot)."""
+        A slot is a lock on slots/<n>. The Detector inherits the open file, so the slot is held for as long
+        as that process lives, and freed however it exits. macOS and Linux only (see start_detector)."""
         os.makedirs(self._path("slots"), exist_ok=True)
         for n in range(DETECTOR_SLOTS):
             f = open(self._path("slots", str(n)), "a")
@@ -546,17 +545,19 @@ class Store:
             f.close()
         return None
 
-    def hold_slot(self, name):
-        """Windows only: lock the slot the parent picked, waiting up to 2s for the parent to let go of it.
-        Returns the open file (keep it open), or None if another process took it meanwhile."""
-        f = open(self._path("slots", name), "a")
-        end = time.time() + 2
-        while time.time() < end:
-            if lock_file(f, blocking=False):
-                return f
-            time.sleep(0.02)
-        f.close()
-        return None
+    def live_inflight(self, ttl):
+        """The number of in-flight locks still live. Call under the lock."""
+        try:
+            names = os.listdir(self._path("inflight"))
+        except FileNotFoundError:
+            return 0
+        now, live = time.time(), 0
+        for name in names:
+            try:
+                live += now - os.path.getmtime(self._path("inflight", name)) < ttl
+            except FileNotFoundError:
+                pass
+        return live
 
 
 def store():
@@ -609,7 +610,7 @@ def run_claude(prompt):
     env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE"}
     env["TRUCE_INTERNAL"] = "1"
     timeout = call_timeout()
-    cwd = tempfile.mkdtemp(prefix="truce-call-")
+    cwd = os.path.realpath(tempfile.mkdtemp(prefix="truce-call-"))  # the same name session_folder sees (Windows 8.3 names)
     try:
         try:
             if not program:
@@ -707,26 +708,30 @@ def start_detector(st, a, path_a, b, path_b):
     """Start a detached Detector for the Pair, unless CI is set, it is in flight, or no slot is free.
 
     Call under the store lock. Returns without waiting: the child runs in its own process group with
-    stdin, stdout and stderr on the null device, and holds the slot for as long as it lives (take_slot)."""
+    stdin, stdout and stderr on the null device. On macOS and Linux it holds a slot for as long as it lives
+    (take_slot). Windows can't hand a held lock to a child, so there live in-flight locks count as the
+    slots taken, and a crashed Detector's slot is freed when its in-flight lock expires."""
     if os.environ.get("CI"):
         return
-    slot = st.take_slot()
-    if slot is None:
-        return  # both slots taken: skipped silently, tried again at a later load
+    slot = None
+    if WINDOWS:
+        if st.live_inflight(call_timeout()) >= DETECTOR_SLOTS:
+            return  # both slots taken: skipped silently, tried again at a later load
+    else:
+        slot = st.take_slot()
+        if slot is None:
+            return
     try:
         token = st.take_inflight(a, b, call_timeout())
         if token is None:
             return
-        env = dict(os.environ, TRUCE_INFLIGHT=token)
-        handoff = {"pass_fds": (slot.fileno(),)}
-        if WINDOWS:
-            env["TRUCE_SLOT"] = os.path.basename(slot.name)
-            handoff = {}
+        handoff = {"pass_fds": (slot.fileno(),)} if slot else {}
         subprocess.Popen([sys.executable, os.path.abspath(__file__), "detect", a, path_a, b, path_b],
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         env=env, **group_kwargs(detached=True), **handoff)
+                         env=dict(os.environ, TRUCE_INFLIGHT=token), **group_kwargs(detached=True), **handoff)
     finally:
-        slot.close()
+        if slot:
+            slot.close()
 
 
 # --- Drafting ------------------------------------------------------------------
@@ -1198,12 +1203,9 @@ def cmd_detect(args):
     a, path_a, b, path_b = args
     st = store()
     token = os.environ.get("TRUCE_INFLIGHT")
-    slot = st.hold_slot(os.environ["TRUCE_SLOT"]) if WINDOWS and os.environ.get("TRUCE_SLOT") else None
     try:
         return _detect(st, a, path_a, b, path_b)
     finally:
-        if slot:
-            slot.close()
         if token:
             with st.lock():
                 st.drop_inflight(a, b, token)
@@ -1233,6 +1235,8 @@ COMMANDS = {"hook": cmd_hook, "approve": cmd_approve, "allow": cmd_allow, "show"
 
 
 def main(argv):
+    for stream in (sys.stdin, sys.stdout, sys.stderr):  # Windows defaults to the ANSI code page before Python 3.15
+        stream.reconfigure(encoding="utf-8")
     if not argv or argv[0] not in COMMANDS:
         print("usage: truce.py {%s} ..." % ",".join(sorted(COMMANDS)), file=sys.stderr)
         return 2
