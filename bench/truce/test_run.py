@@ -284,6 +284,18 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(set(self.checkpoints()), ALL_RUNS)
         self.assertEqual(len(self.calls()), 7)
 
+    def test_a_usage_limit_error_result_stops_the_run_saves_nothing_and_is_retried(self):
+        r = self.run_bench(STUB_LIMIT_AT="1")
+        self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
+        self.assertEqual(len(self.checkpoints()), 1)
+        self.assertEqual(len(self.calls()), 2)  # it did not go on to burn the remaining runs
+        self.assertIn("usage limit", r.stdout)
+
+        r = self.run_bench()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(set(self.checkpoints()), ALL_RUNS)
+        self.assertEqual(len(self.calls()), 7)
+
 
 if __name__ == "__main__":
     unittest.main()
