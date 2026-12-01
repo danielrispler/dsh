@@ -4,6 +4,8 @@
     truce.py approve <a> <b> --lead <name> Bridge text on stdin; stores the Pair as bridged
     truce.py propose <a> <b>               JSON: the proposed Lead and its reason (stored_lead: the Bridge's Lead, if any)
     truce.py draft <a> <b> --lead <name>   JSON: the drafted Bridge text, its tokens and whether it is over the cap
+    truce.py edit <a> <b> --instruction <words>
+                                           JSON: the Bridge rewritten per the instruction, with the Lead it reports (stores nothing)
     truce.py show <a> <b>                  the Pair's record as JSON, with its Bridge file path
     truce.py status                        JSON: pending Clashes, Stale Bridges, missing or empty Bridge files, corrupt
                                            files moved aside, unavailable count, Bridge and Allow counts
@@ -679,6 +681,25 @@ Cut repetition, restated skill rules, hedges and decoration. Do not add anything
 """
 
 
+EDIT_PROMPT = """You edit a SKILL BRIDGE: a short note injected into an AI coding agent's context when ALL of the skills below are active in the same session. The bridge states which skill LEADS (its instruction wins where the skills truly conflict), how each conflict resolves, and one worked example.
+
+The current Lead is: {LEAD}
+The user wants this change: {INSTRUCTION}
+
+Apply the change and output the full new bridge. Rules:
+- If the change makes the other skill lead, swap the Lead and re-resolve every conflict accordingly; otherwise keep the current Lead.
+- Change only what the instruction requires; keep everything else as close to the current bridge as you can.
+- Keep one worked example, consistent with the Lead and the resolutions.
+- Hard limit: at most {CAP} tokens (characters ÷ 4).
+- The FIRST line must be exactly "Lead: <name>", where <name> is exactly one of: {NAMES_OR}. The bridge text follows on the next line, starting with "SKILL BRIDGE ({NAMES}):".
+- Output only these lines, no explanation, no code fence.
+
+===== CURRENT BRIDGE =====
+{BRIDGE}
+
+{SKILLS}
+"""
+
 def bridge_tokens(text):
     """The spec's token count: characters / 4, rounded up."""
     return -(-len(text) // 4)
@@ -694,6 +715,23 @@ def shorten_prompt(text):
     chars = BRIDGE_CAP * 4
     return fill(SHORTEN_PROMPT, {"BRIDGE": text, "CAP": BRIDGE_CAP, "CHARS": chars, "TARGET": chars * 85 // 100,
                                  "LENGTH": bridge_tokens(text)})
+
+
+def edit_prompt(a, b, lead, bridge, instruction, texts):
+    skills = "\n\n".join("===== SKILL: %s =====\n%s" % (n, texts[n]) for n in (a, b))
+    return fill(EDIT_PROMPT, {"LEAD": lead, "INSTRUCTION": instruction, "CAP": BRIDGE_CAP, "NAMES_OR": "%s or %s" % (a, b),
+                              "NAMES": "%s + %s" % (a, b), "BRIDGE": bridge.strip(), "SKILLS": skills})
+
+
+def parse_edit(text, a, b):
+    """(lead, bridge text) from an edit answer; raises ModelCallFailed unless the first line is `Lead: <a or b>`."""
+    first, _, rest = clean_text(text).strip().partition("\n")
+    m = re.fullmatch(r"Lead: (.+?)\s*", first)
+    if not m or m.group(1) not in (a, b):
+        raise ModelCallFailed("the edit answer does not start with a valid Lead line: %r" % first[:100])
+    if not rest.strip():
+        raise ModelCallFailed("the edit answer has no Bridge text")
+    return m.group(1), rest.strip()
 
 
 def lead_prompt(a, b, texts):
@@ -772,6 +810,11 @@ def _handle_active_pairs(st, session_id, agent_id, skills, compacted=False):
             text = st.get_bridge(a, b)
             if text and text.strip():
                 bridges.append(text.strip())
+                over_key = "over:" + key  # a hand edit over the cap is still injected; Nudged once per session
+                if bridge_tokens(text) > BRIDGE_CAP and can_nudge and over_key not in session["nudged"]:
+                    nudges.append("truce: the Bridge for %s and %s is over the %d-token cap (%d tokens) but is still "
+                                  "injected. Run /truce to see it." % (a, b, BRIDGE_CAP, bridge_tokens(text)))
+                    session["nudged"].append(over_key)
                 if key not in session["injected"]:
                     session["injected"].append(key)
     st.put_session(session_id, agent_id, session)
@@ -889,6 +932,42 @@ def cmd_draft(args):
     return 0
 
 
+def cmd_edit(args):
+    """Rewrite an approved Bridge from plain words, through the guarded call. Stores nothing; `approve` does."""
+    if len(args) != 4 or args[2] != "--instruction" or not args[3].strip():
+        print("usage: truce.py edit <a> <b> --instruction <words>", file=sys.stderr)
+        return 2
+    resolved, error = resolve_pair(args[:2])
+    if error:
+        print(error, file=sys.stderr)
+        return 1
+    a, b = sorted(resolved)
+    st = store()
+    rec, bridge = st.get_record(a, b), st.get_bridge(a, b)
+    if not rec or rec.get("state") not in ("bridged", "allowed") or not (bridge and bridge.strip()):
+        print("truce: no Bridge yet, run `/truce %s %s`" % (a, b), file=sys.stderr)
+        return 1
+    try:
+        prompt = edit_prompt(a, b, rec.get("lead") or "unknown", bridge, args[3], _pair_skill_texts(resolved))
+        lead, text = parse_edit(run_claude(prompt), a, b)
+    except (ModelCallFailed, OSError) as e:
+        return _draft_failed("Bridge edit %s+%s" % (a, b), e)
+    shortened = False
+    if bridge_tokens(text) > BRIDGE_CAP:  # same cap rule as a draft: one retry, never cut
+        shortened = True
+        try:
+            text = clean_text(run_claude(shorten_prompt(text))).strip()
+            if not text:
+                raise ModelCallFailed("the model returned no Bridge text")
+        except (ModelCallFailed, OSError) as e:
+            return _draft_failed("Bridge shortening %s+%s" % (a, b), e)
+    tokens = bridge_tokens(text)
+    json.dump({"skills": [a, b], "lead": lead, "text": text, "tokens": tokens, "cap": BRIDGE_CAP,
+               "over_cap": tokens > BRIDGE_CAP, "shortened": shortened}, sys.stdout, indent=2)
+    print()
+    return 0
+
+
 def _draft_failed(what, error):
     """A failed model call is shown to the user and logged, never guessed around."""
     st = store()
@@ -948,7 +1027,8 @@ def cmd_status(args):
         print("usage: truce.py status", file=sys.stderr)
         return 2
     cwd = os.getcwd()
-    out = {"pending": [], "stale": [], "missing_bridges": [], "corrupt": [], "unavailable": 0, "bridges": 0, "allows": 0}
+    out = {"pending": [], "stale": [], "missing_bridges": [], "corrupt": [], "unavailable": 0, "bridges": 0, "allows": 0,
+           "bridge_files": []}
     st = store()
     with st.lock():
         records = st.all_records()
@@ -957,6 +1037,10 @@ def cmd_status(args):
         a, b = rec["skills"]
         state = rec.get("state")
         out["bridges"] += state == "bridged"
+        if state == "bridged":
+            tokens = bridge_tokens(st.get_bridge(a, b) or "")
+            out["bridge_files"].append({"skills": [a, b], "path": st.bridge_path(a, b), "tokens": tokens,
+                                        "over_cap": tokens > BRIDGE_CAP})
         out["allows"] += state == "allowed"
         if state not in ("clash", "bridged"):
             continue
@@ -1038,7 +1122,7 @@ def _detect(st, a, path_a, b, path_b):
     return 0
 
 
-COMMANDS = {"hook": cmd_hook, "approve": cmd_approve, "allow": cmd_allow, "show": cmd_show, "propose": cmd_propose, "draft": cmd_draft, "status": cmd_status, "detect": cmd_detect}
+COMMANDS = {"hook": cmd_hook, "approve": cmd_approve, "allow": cmd_allow, "show": cmd_show, "propose": cmd_propose, "draft": cmd_draft, "edit": cmd_edit, "status": cmd_status, "detect": cmd_detect}
 
 
 def main(argv):
