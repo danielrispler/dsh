@@ -14,7 +14,7 @@
                                            run the Detector for a Pair now and store its Verdict
                                            (the hook starts this detached)
 
-Environment: CLAUDE_PLUGIN_DATA (state folder), TRUCE_INTERNAL=1 (hooks exit at once),
+Environment: CLAUDE_PLUGIN_DATA (state folder), CLAUDE_CONFIG_DIR (Claude Code's config folder, default ~/.claude), TRUCE_INTERNAL=1 (hooks exit at once),
 CI (no Detector), TRUCE_CLAUDE (the `claude` command; tests use a stub),
 TRUCE_TIMEOUT (seconds per model call, default 120; for tests), TRUCE_NOW (epoch seconds; for tests),
 TRUCE_MANAGED_DIR (Claude Code's managed settings directory; for tests).
@@ -68,9 +68,14 @@ def _read_json_file(path):
         return {}
 
 
+def config_dir():
+    """Claude Code's config folder: CLAUDE_CONFIG_DIR, else ~/.claude."""
+    return os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+
+
 def enabled_plugin_roots(cwd, sub="skills"):
     """[(plugin name, `sub` folder)] for plugins that are enabled, at their installed version only."""
-    home = os.path.join(os.path.expanduser("~"), ".claude")
+    home = config_dir()
     layers = [os.path.join(home, "settings.json")]
     for d in reversed(project_dirs(cwd)):
         layers += [os.path.join(d, ".claude", "settings.json"), os.path.join(d, ".claude", "settings.local.json")]
@@ -98,7 +103,7 @@ def enabled_plugin_roots(cwd, sub="skills"):
 
 def _roots(cwd, sub):
     roots = [("", os.path.join(managed_dir(), ".claude", sub)),
-             ("", os.path.join(os.path.expanduser("~"), ".claude", sub))]
+             ("", os.path.join(config_dir(), sub))]
     roots += [("", os.path.join(d, ".claude", sub)) for d in project_dirs(cwd)]
     return roots + [(plugin + ":", folder) for plugin, folder in enabled_plugin_roots(cwd, sub)]
 
@@ -509,7 +514,7 @@ def session_folder(cwd):
     """The folder `claude -p` creates for cwd under <config>/projects even with --no-session-persistence:
     the real path with every non-alphanumeric turned into '-' (the rule of bench/truce/run.py).
     None when the name is too long, since Claude Code shortens those and we can't tell which is ours."""
-    config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+    config = config_dir()
     name = re.sub(r"[^A-Za-z0-9]", "-", os.path.realpath(cwd))
     return os.path.join(config, "projects", name) if len(name) <= 200 else None
 

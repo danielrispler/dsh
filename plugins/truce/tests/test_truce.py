@@ -57,6 +57,7 @@ class Fixture:
         self.cwd = self.repo / "sub"
         self.cwd.mkdir()
         self.home.mkdir()
+        self.config = self.home / ".claude"  # Claude Code's config folder; use_config_dir moves it
         self.stub_dir = self.tmp / "stub"
         (self.stub_dir / "calls").mkdir(parents=True)
         self.stub = self.stub_dir / "claude"
@@ -73,8 +74,13 @@ class Fixture:
                   "Detectors to exit", timeout=30)
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    def use_config_dir(self):
+        """Move Claude Code's config folder out of HOME, as CLAUDE_CONFIG_DIR does."""
+        self.config = self.tmp / "config"
+        self.stub_env["CLAUDE_CONFIG_DIR"] = str(self.config)
+
     def personal_skill(self, name, text=None):
-        return self._skill(self.home / ".claude" / "skills", name, text)
+        return self._skill(self.config / "skills", name, text)
 
     def project_skill(self, name, text=None):
         return self._skill(self.repo / ".claude" / "skills", name, text)
@@ -90,20 +96,20 @@ class Fixture:
     def plugin(self, name, skills=(), market="mkt", version="1.0.0", enabled=True, scope="user", project_path=None,
                settings=None):
         """An installed plugin in the fixture HOME's plugin cache; returns its installPath."""
-        install = self.home / ".claude" / "plugins" / "cache" / market / name / version
+        install = self.config / "plugins" / "cache" / market / name / version
         for skill in skills:
             self._skill(install / "skills", skill, None)
         key = "%s@%s" % (name, market)
         entry = {"scope": scope, "installPath": str(install), "version": version}
         if project_path:
             entry["projectPath"] = str(project_path)
-        listing = self.home / ".claude" / "plugins" / "installed_plugins.json"
+        listing = self.config / "plugins" / "installed_plugins.json"
         doc = json.loads(listing.read_text()) if listing.exists() else {"version": 2, "plugins": {}}
         doc["plugins"].setdefault(key, []).append(entry)
         listing.parent.mkdir(parents=True, exist_ok=True)
         listing.write_text(json.dumps(doc))
         if settings is not False:
-            self.settings(settings or self.home / ".claude" / "settings.json", {key: enabled})
+            self.settings(settings or self.config / "settings.json", {key: enabled})
         return install
 
     @staticmethod
@@ -125,7 +131,7 @@ class Fixture:
         (root / (name + ".md")).write_text("\n".join(lines + ["---", "You are %s." % name, ""]))
 
     def personal_agent(self, name, skills=()):
-        self.agent(self.home / ".claude" / "agents", name, skills)
+        self.agent(self.config / "agents", name, skills)
 
     def subagent_start(self, agent_type, agent_id="agent-1", session="sess-1", **extra_env):
         return self.hook({"hook_event_name": "SubagentStart", "session_id": session,
@@ -478,6 +484,15 @@ class TruceTest(unittest.TestCase):
             self.f.approve("alpha", "plug:beta", "alpha", "Alpha leads.\n")
             self.f.load("alpha")
             self.assertIn("Alpha leads.", load())
+
+    def test_skills_and_plugins_are_found_under_claude_config_dir(self):
+        self.f.use_config_dir()
+        self.f.personal_skill("alpha")
+        self.f.plugin("plug", ["beta"])
+        p = self.f.approve("alpha", "plug:beta", "alpha", "Alpha leads.\n")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.f.load("alpha")
+        self.assertIn("Alpha leads.", self.f.load("plug:beta"))
 
     def test_plugin_skill_ignored_when_disabled_or_not_the_installed_version(self):
         self.f.personal_skill("alpha")
