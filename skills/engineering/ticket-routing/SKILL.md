@@ -7,13 +7,15 @@ description: Route each ticket to a model tier and effort, so easy tickets run o
 
 Every ticket carries a **route**: a tier, an effort and a one-line reason. Drafting a breakdown writes the route; spawning an implementer obeys it. Where an installed ticket skill and this one differ on routing, follow this one.
 
+Repo settings (the tier-to-model mapping, extra risk areas) live in the repo's `AGENTS.md` or `CLAUDE.md`; also read `docs/agents/ticket-routing.md` when it exists.
+
 ## Terms
 
 - **Route**: a line in the ticket body, under `## Touches` (or at its end when it has none):
   `- **Route:** <tier> · effort <medium|high> — <reason>`
   For example `- **Route:** cheap · effort medium — renames one field in three tests, no stored type`.
 - **Tier**: `strong`, `medium` or `cheap`, named for the ticket's difficulty, never for a model.
-- **Risk area**: persistence (changing a stored shape, a lock or the write rules; saving through an existing store's interface is not), stored or wire types, queues, concurrency, a trust boundary, risky UI (how the page redraws, layout switching, event-handler lifetimes), and any area the repo's `docs/agents/ticket-routing.md` adds.
+- **Risk area**: persistence (changing a stored shape, a lock or the write rules; saving through an existing store's interface is not), stored or wire types, queues, concurrency, a trust boundary, risky UI (how the page redraws, layout switching, event-handler lifetimes), and any area the repo settings add.
 - **Presentational UI**: every other UI change: copy, CSS, labels, placement, a new control over existing state.
 
 ## Tier
@@ -36,13 +38,7 @@ Effort is `medium` on every tier. It is `high` only when the reason names a risk
 
 ## Models
 
-| Tier | Model |
-|------|-------|
-| `strong` | `opus` |
-| `medium` | `sonnet` |
-| `cheap` | `haiku` |
-
-A repo may override this table in `docs/agents/ticket-routing.md`. Only the user moves a model between tiers.
+Each tier maps to one model, set in the repo settings. With no mapping there, use the harness section below when it covers your harness; otherwise ask the user once for the mapping and suggest they add it to `AGENTS.md`. Only the user moves a model between tiers.
 
 ## Drafting a breakdown
 
@@ -54,8 +50,23 @@ Done when every ticket has a well-formed route line the user has seen.
 
 ## Spawning implementers
 
-1. **Start of a run.** Run `printenv CLAUDE_CODE_EFFORT_LEVEL CLAUDE_CODE_SUBAGENT_MODEL_FORCE`. When it prints anything, stop and ask the user to unset it: the first beats every per-call effort, the second every per-call model.
+Routing works only when each ticket gets its own implementer subagent, spawned with its own model and effort: a run that works tickets one after another in its own session keeps one model throughout. Spawn per ticket, even for a linear chain.
+
+1. **Start of a run.** Run the harness section's pre-run check, when it has one.
 2. **At spawn time.** Re-read the ticket and re-check its route by the rules above. When the ticket grew, raise its tier and say why in the run's report; only the user lowers a tier. Read a missing or malformed route as `strong · effort high`; a `human` route is well-formed.
-3. **Spawn** every implementer as a fresh subagent: an Agent call without `subagent_type: "fork"`, since a fork ignores a per-call model and effort. Pass `model` from the tier's row and `effort` from the route on every call, retries and escalations included.
+3. **Spawn** every implementer as a fresh subagent, passing the tier's model and the route's effort on every call, retries and escalations included.
 4. **Escalation.** On a red check, resume the same implementer once with the check's failing tail. A second red check, or an implementer that ends with an error, escalates the ticket one tier up at the same effort: discard its worktree and branch, and spawn the next tier's implementer fresh. A `strong` ticket has no tier above it: report it to the user.
 5. **Route outcome.** In each ticket's closing comment (or the PR body when no issue closes), add one line starting exactly `Route outcome:`: each attempt's tier·effort and model, then its result (`pass`, `red`, `error`), joined by `→`. For example `Route outcome: cheap·medium haiku → red,red → medium·medium sonnet → pass`. These lines are the evidence for retuning the rules.
+
+## On Claude Code
+
+- **Default models**, when the repo settings set none:
+
+  | Tier | Model |
+  |------|-------|
+  | `strong` | `opus` |
+  | `medium` | `sonnet` |
+  | `cheap` | `haiku` |
+
+- **Pre-run check.** Run `printenv CLAUDE_CODE_EFFORT_LEVEL CLAUDE_CODE_SUBAGENT_MODEL_FORCE`. When it prints anything, stop and ask the user to unset it: the first beats every per-call effort, the second every per-call model.
+- **Spawning.** Use an Agent call with `model` and `effort` set and without `subagent_type: "fork"`: a fork ignores a per-call model and effort.
