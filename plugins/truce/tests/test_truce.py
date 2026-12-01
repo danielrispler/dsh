@@ -181,6 +181,7 @@ class Fixture:
         drop = ("TRUCE_INTERNAL", "CI", "CLAUDE_PLUGIN_DATA", "CLAUDE_CONFIG_DIR")  # never the real config folder
         env = {k: v for k, v in os.environ.items() if k not in drop}
         env["HOME"] = str(self.home)
+        env["USERPROFILE"] = str(self.home)  # Windows reads ~ from here, not HOME
         env["CLAUDE_PLUGIN_DATA"] = str(self.data)
         env["TMPDIR"] = str(self.tmp)  # model-call folders a crashed Detector leaves behind go with the fixture
         env.update(self.stub_env)
@@ -1071,6 +1072,7 @@ class VerdictEditTest(unittest.TestCase):
         self.f.load("alpha", session="s1")
         self.f.load("beta", session="s1")
         self.assertEqual(self.f.show("alpha", "beta")["state"], "no-clash")
+        self.f.stub_env["STUB_WAIT"] = "1"  # hold the Detector the edit starts, so `unseen` can be seen
         self.f.personal_skill("beta", "---\nname: beta\n---\nEdited mid-session.\n")
         self.f.load("gamma", session="s1")
         self.assertEqual(self.f.show("alpha", "beta")["state"], "unseen")

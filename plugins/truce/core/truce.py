@@ -311,8 +311,11 @@ def now():
 
 
 def pair_key(a, b):
+    """The Pair's file name stem. `:` (from plugin:skill) is kept on macOS and Linux, and encoded on
+    Windows, where file names can't contain it."""
     a, b = sorted((a, b))
-    return quote(a, safe="-_.:") + "+" + quote(b, safe="-_.:")
+    safe = "-_." if WINDOWS else "-_.:"
+    return quote(a, safe=safe) + "+" + quote(b, safe=safe)
 
 
 class Store:

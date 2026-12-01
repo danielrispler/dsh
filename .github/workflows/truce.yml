@@ -2,6 +2,7 @@ name: truce
 
 on:
   push:
+    branches: [main]
     paths: ["plugins/truce/**", "bench/truce/**", ".github/workflows/truce.yml", ".gitattributes"]
   pull_request:
     paths: ["plugins/truce/**", "bench/truce/**", ".github/workflows/truce.yml", ".gitattributes"]
@@ -13,6 +14,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         python: ["3.9", "3.x"]
+        exclude:
+          - os: ubuntu-latest  # setup-python has no 3.9 for Ubuntu 26.04; 3.9 is covered on macOS and Windows
+            python: "3.9"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
