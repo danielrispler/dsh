@@ -38,6 +38,11 @@ class UsageLimit(Exception):
     """The account's usage limit was hit; further calls would only fail."""
 
 
+# The usage-limit result: status 429, or text like "You've hit your 5-hour limit". Other errors that
+# mention a limit (e.g. a 400 context-limit error) are not usage limits.
+USAGE_LIMIT_TEXT = re.compile(r"\bhit your (\S+ )?limit\b", re.I)
+
+
 def load_suite(path):
     with open(path) as f:
         suite = json.load(f)
@@ -138,7 +143,7 @@ def run_in(run_dir, case, arm, repeat, model):
             pass
     result = next((e for e in events if e.get("type") == "result"), None)
     if result and result.get("is_error") and (
-            result.get("api_error_status") == 429 or "limit" in str(result.get("result", "")).lower()):
+            result.get("api_error_status") == 429 or USAGE_LIMIT_TEXT.search(str(result.get("result", "")))):
         raise UsageLimit(str(result.get("result", ""))[:200])
     if result is None or "total_cost_usd" not in result:
         print("failed: %s/%s/%d: exit %d, no result: %s" % (

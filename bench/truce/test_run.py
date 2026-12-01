@@ -296,6 +296,12 @@ class RunnerTest(unittest.TestCase):
         self.assertEqual(set(self.checkpoints()), ALL_RUNS)
         self.assertEqual(len(self.calls()), 7)
 
+    def test_an_error_result_that_only_mentions_a_limit_is_not_a_usage_limit(self):
+        r = self.run_bench(STUB_ERROR_AT="1")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("usage limit", r.stdout)
+        self.assertEqual(len(self.calls()), 6)
+
 
 if __name__ == "__main__":
     unittest.main()

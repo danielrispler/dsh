@@ -16,7 +16,8 @@
 
 Environment: CLAUDE_PLUGIN_DATA (state folder), TRUCE_INTERNAL=1 (hooks exit at once),
 CI (no Detector), TRUCE_CLAUDE (the `claude` command; tests use a stub),
-TRUCE_TIMEOUT (seconds per model call, default 120; for tests), TRUCE_NOW (epoch seconds; for tests).
+TRUCE_TIMEOUT (seconds per model call, default 120; for tests), TRUCE_NOW (epoch seconds; for tests),
+TRUCE_MANAGED_DIR (Claude Code's managed settings directory; for tests).
 """
 import contextlib
 import datetime
@@ -594,8 +595,7 @@ DETECTOR_SCHEMA = {
 
 def detector_prompt(a, text_a, b, text_b):
     """The Detector prompt (docs/truce/prompts/detector.md), filled in one pass so skill text is never re-expanded."""
-    values = {"{A}": a, "{TA}": text_a, "{B}": b, "{TB}": text_b}
-    return re.sub(r"\{(A|TA|B|TB)\}", lambda m: values[m.group(0)], DETECTOR_PROMPT)
+    return fill(DETECTOR_PROMPT, {"A": a, "TA": text_a, "B": b, "TB": text_b})
 
 
 def ask_detector(a, text_a, b, text_b):
@@ -666,7 +666,7 @@ Hard limits: at most {CAP} tokens. Plain text/markdown. Start with the line "SKI
 {SKILLS}
 """
 
-SHORTEN_PROMPT = """Below is a SKILL BRIDGE: a short note injected into an AI coding agent's context when two skills are active together. It is {LENGTH} tokens long; the hard limit is {CAP} tokens (counted as characters / 4, so at most {CHARS} characters).
+SHORTEN_PROMPT = """Below is a SKILL BRIDGE: a short note injected into an AI coding agent's context when two skills are active together. It is {LENGTH} tokens long; the hard limit is {CAP} tokens (counted as characters ÷ 4, so at most {CHARS} characters).
 
 Rewrite it to fit under the limit, with a safety margin: aim for about {TARGET} characters. Keep, in this order of priority:
 1. The first line exactly as it is.
@@ -798,10 +798,10 @@ def _handle_active_pairs(st, session_id, agent_id, skills, compacted=False):
                                   % (a, b, rec.get("reason") or "Clash"))
                     session["nudged"].append(key)
                 continue
-            if rec["state"] != "bridged" or (key in session["injected"] and not compacted):
-                continue  # after compaction the Bridge is no longer in context, so it is injected again
+            if rec["state"] != "bridged":
+                continue
             if rec.get("bridge_hashes") != {a: hashes[a], b: hashes[b]}:
-                stale_key = "stale:" + key  # Stale: not injected; Nudged once per session
+                stale_key = "stale:" + key  # Stale: not injected; Nudged once per session, even after an injection
                 if can_nudge and stale_key not in session["nudged"]:
                     nudges.append("truce: the Bridge for %s and %s is Stale, a skill changed since it was approved. "
                                   "Run /truce to re-approve it." % (a, b))
@@ -809,12 +809,14 @@ def _handle_active_pairs(st, session_id, agent_id, skills, compacted=False):
                 continue
             text = st.get_bridge(a, b)
             if text and text.strip():
-                bridges.append(text.strip())
                 over_key = "over:" + key  # a hand edit over the cap is still injected; Nudged once per session
                 if bridge_tokens(text) > BRIDGE_CAP and can_nudge and over_key not in session["nudged"]:
                     nudges.append("truce: the Bridge for %s and %s is over the %d-token cap (%d tokens) but is still "
                                   "injected. Run /truce to see it." % (a, b, BRIDGE_CAP, bridge_tokens(text)))
                     session["nudged"].append(over_key)
+                if key in session["injected"] and not compacted:
+                    continue  # after compaction the Bridge is no longer in context, so it is injected again
+                bridges.append(text.strip())
                 if key not in session["injected"]:
                     session["injected"].append(key)
     st.put_session(session_id, agent_id, session)
@@ -916,20 +918,7 @@ def cmd_draft(args):
             raise ModelCallFailed("the model returned no Bridge text")
     except (ModelCallFailed, OSError) as e:
         return _draft_failed("Bridge draft %s+%s" % (a, b), e)
-    shortened = False
-    if bridge_tokens(text) > BRIDGE_CAP:  # one retry, never a second
-        shortened = True
-        try:
-            text = clean_text(run_claude(shorten_prompt(text))).strip()
-            if not text:
-                raise ModelCallFailed("the model returned no Bridge text")
-        except (ModelCallFailed, OSError) as e:
-            return _draft_failed("Bridge shortening %s+%s" % (a, b), e)
-    tokens = bridge_tokens(text)
-    json.dump({"skills": [a, b], "lead": lead, "text": text, "tokens": tokens, "cap": BRIDGE_CAP,
-               "over_cap": tokens > BRIDGE_CAP, "shortened": shortened}, sys.stdout, indent=2)
-    print()
-    return 0
+    return _shorten_and_print(a, b, lead, text)
 
 
 def cmd_edit(args):
@@ -943,7 +932,8 @@ def cmd_edit(args):
         return 1
     a, b = sorted(resolved)
     st = store()
-    rec, bridge = st.get_record(a, b), st.get_bridge(a, b)
+    with st.lock():  # get_record may move a corrupt record aside
+        rec, bridge = st.get_record(a, b), st.get_bridge(a, b)
     if not rec or rec.get("state") not in ("bridged", "allowed") or not (bridge and bridge.strip()):
         print("truce: no Bridge yet, run `/truce %s %s`" % (a, b), file=sys.stderr)
         return 1
@@ -952,8 +942,14 @@ def cmd_edit(args):
         lead, text = parse_edit(run_claude(prompt), a, b)
     except (ModelCallFailed, OSError) as e:
         return _draft_failed("Bridge edit %s+%s" % (a, b), e)
+    return _shorten_and_print(a, b, lead, text)
+
+
+def _shorten_and_print(a, b, lead, text):
+    """Print a drafted or edited Bridge as JSON, after one shorten retry when it is over the cap (never a second,
+    never a cut)."""
     shortened = False
-    if bridge_tokens(text) > BRIDGE_CAP:  # same cap rule as a draft: one retry, never cut
+    if bridge_tokens(text) > BRIDGE_CAP:
         shortened = True
         try:
             text = clean_text(run_claude(shorten_prompt(text))).strip()

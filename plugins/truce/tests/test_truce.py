@@ -3,8 +3,10 @@
 Run: python3 -m unittest discover -s plugins/truce/tests
 """
 import hashlib
+import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -900,6 +902,17 @@ class OverCapHandEditTest(unittest.TestCase):
         self.f.load("alpha", session="s2")
         self.assertIn("over", self.f.load_nudge("beta", session="s2"))
 
+    def test_a_bridge_hand_edited_over_the_cap_after_injection_nudges_once_at_the_next_load_in_that_session(self):
+        (self.f.data / "pairs" / "alpha+beta.md").write_text("Alpha leads.\n")
+        self.f.personal_skill("gamma")
+        self.f.load("alpha", session="s1")
+        self.assertIn("Alpha leads.", self.f.load("beta", session="s1"))
+        (self.f.data / "pairs" / "alpha+beta.md").write_text(self.long)
+        msg = self.f.load_nudge("gamma", session="s1")
+        self.assertIsNotNone(msg)
+        self.assertIn("over", msg)
+        self.assertIsNone(self.f.load_nudge("alpha", session="s1"))
+
     def test_an_under_cap_bridge_gets_no_over_cap_nudge(self):
         (self.f.data / "pairs" / "alpha+beta.md").write_text("Alpha leads.\n")
         self.f.load("alpha", session="s1")
@@ -925,6 +938,16 @@ class StaleTest(unittest.TestCase):
         self.assertIn("beta", msg)
         self.assertIn("/truce", msg)
         self.assertIsNone(self.f.load("beta", session="s1"))
+        self.assertIsNone(self.f.load_nudge("alpha", session="s1"))
+
+    def test_a_skill_edited_after_its_bridge_was_injected_nudges_once_at_the_next_load_in_that_session(self):
+        self.f.personal_skill("gamma")
+        self.f.load("alpha", session="s1")
+        self.assertIn("Alpha leads.", self.f.load("beta", session="s1"))
+        self.edit("beta")
+        msg = self.f.load_nudge("gamma", session="s1")
+        self.assertIsNotNone(msg)
+        self.assertIn("Stale", msg)
         self.assertIsNone(self.f.load_nudge("alpha", session="s1"))
 
     def test_undoing_the_edit_injects_again_with_no_nudge(self):
@@ -1481,6 +1504,27 @@ class EditTest(unittest.TestCase):
         self.assertIn("Edited beta.", self.f.calls()[0]["stdin"])
         self.assertEqual(self.f.approve("alpha", "beta", out["lead"], out["text"]).returncode, 0)
         self.assertIn("edited.", self.f.load("alpha") or self.f.load("beta"))
+
+
+class PromptDocsTest(unittest.TestCase):
+    """The prompts truce.py embeds are copies of docs/truce/prompts/ (docs don't ship with the plugin)."""
+
+    DOCS = CORE.parents[3] / "docs" / "truce" / "prompts"
+    COPIES = {"DETECTOR_PROMPT": "detector.md", "LEAD_PROMPT": "lead-proposal.md", "BRIDGE_PROMPT": "bridge.md",
+              "SHORTEN_PROMPT": "shorten.md", "EDIT_PROMPT": "edit.md"}
+
+    def test_each_embedded_prompt_matches_its_docs_file(self):
+        if not self.DOCS.is_dir():
+            self.skipTest("docs/truce/prompts/ is not here (an installed plugin)")
+        spec = importlib.util.spec_from_file_location("truce_core", CORE)
+        core = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(core)
+        for const, doc in self.COPIES.items():
+            with self.subTest(const):
+                text = (self.DOCS / doc).read_text()
+                # The same extraction as bench/truce/skillclash/gen_bridges.py's prompt_template.
+                prompt = re.search(r"## Prompt\n\n```text\n(.*?)\n```", text, re.S).group(1)
+                self.assertEqual(getattr(core, const), prompt + "\n")
 
 
 if __name__ == "__main__":
