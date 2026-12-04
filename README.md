@@ -45,7 +45,7 @@ now lives in its own repo and marketplace:
 [`danielrispler/skill-truce`](https://github.com/danielrispler/skill-truce). `sidechat`
 (formerly `he-sidecar`), a side window that mirrors a live session in your own language and
 answers follow-up questions off the main context, lives in
-[`danielrispler/claude-code-sidechat`](https://github.com/danielrispler/claude-code-sidechat) (private while v1 is built).
+[`danielrispler/claude-code-sidechat`](https://github.com/danielrispler/claude-code-sidechat).
 
 Skills and plugins are **separate lanes**: the `skills` CLI installs skills, the marketplace
 installs plugins.
