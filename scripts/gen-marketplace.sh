@@ -10,7 +10,7 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 # GitHub repo of the marketplace, used for auto-install (extraKnownMarketplaces).
 DSH_REPO="${DSH_REPO:-danielrispler/dsh}"
 # First-party plugins listed in the marketplace but not auto-enabled. Names without a plugins/ folder are skipped.
-OPT_OUT=""
+OPT_OUT="he-sidecar"
 
 python3 - "$REPO" "$DSH_REPO" "$OPT_OUT" <<'PY'
 import json, os, sys
