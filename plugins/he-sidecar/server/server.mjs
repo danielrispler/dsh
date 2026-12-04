@@ -4,9 +4,9 @@
 
 import { spawn, execFile } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -20,11 +20,13 @@ const AGY = process.env.HE_SIDECAR_AGY ?? 'agy'
 const DIR = join(process.env.HE_SIDECAR_TMP ?? tmpdir(), `he-sidecar-${SESSION.replace(/[^\w-]/g, '')}`)
 const UI = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'ui.html'), 'utf8')
 const TOKEN = randomBytes(16).toString('hex')
+// UI choices outlive the server: its port, and so the page's own storage, change every session.
+const PREFS = process.env.HE_SIDECAR_PREFS ?? join(homedir(), '.config', 'he-sidecar', 'settings.json')
 const INLINE_CAP = 60_000
 const HISTORY_FOR_STATELESS = 6
 
 const AUTO_DEFAULT = 'agy:gemini-4-hydrogen-low'
-const QA_DEFAULT = 'agy:gemini-4-neon-medium'
+const QA_DEFAULT = 'agy:gemini-4-neon-low'
 
 const TUTOR = [
   'You are a tutor explaining a Claude Code working session to its developer, a native Hebrew speaker.',
@@ -32,18 +34,24 @@ const TUTOR = [
   'Be clear and concise. Never edit, create or delete files.',
 ].join(' ')
 const MIRROR = [
-  'Explain in Hebrew, in 2-6 short bullet points, what the coding agent did in the turn below and why.',
+  'Translate the message below, written by a coding agent to its developer, into natural, fluent Hebrew.',
+  'Translate faithfully: keep its meaning, structure and markdown (headings, lists, tables, code blocks). Do not summarize or add anything.',
   'Keep code, identifiers, file paths, commands and technical terms in English, inside backticks.',
-  'Output only the bullets. Never edit, create or delete files.',
+  'Output only the translation. Never edit, create or delete files.',
 ].join(' ')
 
 mkdirSync(DIR, { recursive: true })
+const log = line => { try { appendFileSync(join(DIR, 'server.log'), `${new Date().toISOString()} ${line}\n`) } catch {} }
 
 // ---- state ---------------------------------------------------------------
 let messages = [] // transcript from the mod: { role, text, isPrompt, tools[] }
 let chat = [] // what the UI shows: { id, kind: 'user'|'answer'|'mirror', text, meta, done }
 let agyConversation // { id, model } of the Q&A side chat
-let settings = { autoTranslate: false, autoEngine: AUTO_DEFAULT }
+let settings = { autoTranslate: false, autoEngine: AUTO_DEFAULT, qaModel: QA_DEFAULT, scope: 'last' }
+try { settings = { ...settings, ...JSON.parse(readFileSync(PREFS, 'utf8')) } } catch {}
+const savePrefs = () => {
+  try { mkdirSync(dirname(PREFS), { recursive: true }); writeFileSync(PREFS, JSON.stringify(settings, null, 2)) } catch (err) { log(`prefs not saved: ${err}`) }
+}
 let models = [] // [{ id, label, group }]
 const clients = new Set()
 const children = new Set()
@@ -60,6 +68,12 @@ const lastTurn = () => {
   let i = messages.length - 1
   while (i >= 0 && !messages[i].isPrompt) i--
   return render(messages.slice(Math.max(i, 0)))
+}
+// The agent's own words in the latest turn: what auto-translate translates.
+const lastReply = () => {
+  let i = messages.length - 1
+  while (i >= 0 && !messages[i].isPrompt) i--
+  return messages.slice(i + 1).filter(m => m.role === 'assistant' && m.text.trim()).map(m => m.text).join('\n\n')
 }
 const lastTurnContext = () =>
   `The session's first request (its goal):\n${firstPrompt()}\n\nThe latest turn:\n${lastTurn()}`
@@ -214,16 +228,21 @@ const ask = async ({ question, scope, model }) => {
 }
 
 const mirror = async () => {
-  if (!settings.autoTranslate || clients.size === 0 || !messages.length) return
+  if (!settings.autoTranslate || clients.size === 0 || !messages.length) {
+    log(`mirror skipped: autoTranslate=${settings.autoTranslate} clients=${clients.size} messages=${messages.length}`)
+    return
+  }
   if (mirrorBusy) { mirrorQueued = true; return }
   mirrorBusy = true
   try {
     const msg = { id: randomUUID(), kind: 'mirror', text: '', done: false }
     upsert(msg)
-    const turn = contextBlock('mirror-turn.md', lastTurn())
+    const reply = lastReply()
+    if (!reply.trim()) { log('mirror skipped: the turn has no reply text'); return }
+    const turn = contextBlock('mirror-turn.md', reply)
     const engine = settings.autoEngine || AUTO_DEFAULT
     if (engine.startsWith('claude:')) await runClaude('haiku', turn, MIRROR, msg)
-    else await runAgy(engine.replace(/^agy:/, ''), `${MIRROR}\n\nThe turn:\n${turn}`, msg)
+    else await runAgy(engine.replace(/^agy:/, ''), `${MIRROR}\n\nThe message:\n${turn}`, msg)
   } finally {
     mirrorBusy = false
     if (mirrorQueued) { mirrorQueued = false; void mirror() }
@@ -261,13 +280,16 @@ const server = createServer(async (req, res) => {
   switch (url.pathname) {
     case '/transcript':
       messages = Array.isArray(body.messages) ? body.messages : messages
+      log(`transcript: ${messages.length} messages, isTurnEnd=${body.isTurnEnd}`)
       if (body.isTurnEnd) void mirror()
       break
     case '/ask':
       if (typeof body.question === 'string' && body.question.trim()) void ask(body)
       break
     case '/settings':
-      settings = { ...settings, ...body }
+      for (const key of ['autoTranslate', 'autoEngine', 'qaModel', 'scope']) if (key in body) settings[key] = body[key]
+      savePrefs()
+      log(`settings: ${JSON.stringify(settings)}`)
       break
     case '/reset':
       chat = []

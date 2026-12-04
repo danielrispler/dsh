@@ -9,7 +9,9 @@ In the window:
 
 - **Context scope**: `תור אחרון` sends the latest turn plus the session's first request (fast); `כל הסשן` sends the whole transcript.
 - **Model**: any model `agy models` lists (Gemini through the Antigravity CLI, no Claude quota), Claude Haiku, or Claude Fork (exact session context; uses Claude quota). Each answer's footer shows the model, latency, tokens and a `Claude tokens` badge.
-- **Auto-translate**: off by default. When on, it explains each finished main turn in Hebrew, and only while the window is open.
+- **Auto-translate**: off by default. When on, it translates Claude's reply after each finished main turn into Hebrew, and only while the window is open.
+
+Your choices in the window (scope, both models, auto-translate) are saved in `~/.config/he-sidecar/settings.json`, so every new window and session starts with them.
 
 ## How it works
 

@@ -6,6 +6,8 @@ if (argv[0] === 'models') {
   console.log('gemini-test-low\tGemini Test (Low)')
   process.exit(0)
 }
+import { writeFileSync } from 'node:fs'
+if (process.env.HE_SIDECAR_TMP) writeFileSync(`${process.env.HE_SIDECAR_TMP}/last-prompt.txt`, argv[argv.indexOf('-p') + 1] ?? '')
 const out = o => process.stdout.write(JSON.stringify(o) + '\n')
 out({ event: 'init', conversation_id: 'conv-1' })
 out({ event: 'step_update', step_update: { step_type: 'agent_response', state: 'ACTIVE', text_delta: 'שלום ' } })

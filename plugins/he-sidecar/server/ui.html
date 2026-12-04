@@ -79,10 +79,6 @@
 <script>
 const TOKEN = new URLSearchParams(location.search).get('t')
 const $ = id => document.getElementById(id)
-const store = {
-  get(k, d) { try { const v = localStorage.getItem('he-sidecar:' + k); return v === null ? d : JSON.parse(v) } catch { return d } },
-  set(k, v) { try { localStorage.setItem('he-sidecar:' + k, JSON.stringify(v)) } catch {} },
-}
 const post = (path, body) => fetch(path, {
   method: 'POST', headers: { 'content-type': 'application/json', 'x-he-token': TOKEN }, body: JSON.stringify(body),
 })
@@ -145,9 +141,11 @@ function draw(m) {
   el.innerHTML = `<div class="tag">${TAGS[m.kind]}</div><div class="${m.done ? '' : 'typing'}">${md(m.text)}</div>${m.done ? foot(m.meta) : ''}`
   if (atBottom) $('log').scrollTop = $('log').scrollHeight
 }
+let settings = {}
+const save = patch => { Object.assign(settings, patch); post('/settings', patch) }
 function fillModels(models, defaults) {
   modelLabels = Object.fromEntries(models.map(m => [m.id, m.label]))
-  for (const [sel, key, def] of [[$('qa-model'), 'qa', defaults.qa], [$('auto-engine'), 'auto', defaults.auto]]) {
+  for (const [sel, key, def] of [[$('qa-model'), 'qaModel', defaults.qa], [$('auto-engine'), 'autoEngine', defaults.auto]]) {
     const groups = {}
     for (const m of models) {
       if (key === 'auto' && m.id === 'claude:fork') continue
@@ -155,26 +153,24 @@ function fillModels(models, defaults) {
     }
     sel.innerHTML = Object.entries(groups).map(([g, ms]) =>
       `<optgroup label="${esc(g)}">${ms.map(m => `<option value="${esc(m.id)}">${esc(m.label)}</option>`).join('')}</optgroup>`).join('')
-    const want = store.get(key, def)
+    const want = settings[key] ?? def
     sel.value = models.some(m => m.id === want) ? want : def
   }
 }
 
-// ---- controls
-let scope = store.get('scope', 'last')
-const setScope = s => {
-  scope = s; store.set('scope', s)
+// ---- controls (choices are saved by the server, so they survive new windows)
+let scope = 'last'
+const setScope = (s, isSaved) => {
+  scope = s
   $('scope-last').setAttribute('aria-pressed', s === 'last')
   $('scope-full').setAttribute('aria-pressed', s === 'full')
+  if (isSaved) save({ scope: s })
 }
-setScope(scope)
-$('scope-last').onclick = () => setScope('last')
-$('scope-full').onclick = () => setScope('full')
-$('qa-model').onchange = e => store.set('qa', e.target.value)
-const pushSettings = () => post('/settings', { autoTranslate: $('auto').checked, autoEngine: $('auto-engine').value })
-$('auto').checked = store.get('autoTranslate', false)
-$('auto').onchange = e => { store.set('autoTranslate', e.target.checked); pushSettings() }
-$('auto-engine').onchange = e => { store.set('auto', e.target.value); pushSettings() }
+$('scope-last').onclick = () => setScope('last', true)
+$('scope-full').onclick = () => setScope('full', true)
+$('qa-model').onchange = e => save({ qaModel: e.target.value })
+$('auto').onchange = e => save({ autoTranslate: e.target.checked })
+$('auto-engine').onchange = e => save({ autoEngine: e.target.value })
 $('new-chat').onclick = () => post('/reset', {})
 const ask = q => { if (q.trim()) post('/ask', { question: q.trim(), scope, model: $('qa-model').value }) }
 $('send').onclick = () => { ask($('input').value); $('input').value = '' }
@@ -185,13 +181,15 @@ document.querySelectorAll('.chips button').forEach(b => { b.onclick = () => ask(
 const events = new EventSource('/events?t=' + TOKEN)
 events.addEventListener('snapshot', e => {
   const s = JSON.parse(e.data)
-  if (s.models.length) fillModels(s.models, s.defaults)
+  settings = s.settings
+  $('auto').checked = !!settings.autoTranslate
+  setScope(settings.scope === 'full' ? 'full' : 'last', false)
   window.__defaults = s.defaults
+  if (s.models.length) fillModels(s.models, s.defaults)
   $('log').innerHTML = s.chat.length ? '' : '<div class="empty">שאל שאלה על הסשן, או הפעל תרגום אוטומטי.</div>'
   s.chat.forEach(draw)
-  pushSettings()
 })
-events.addEventListener('models', e => { fillModels(JSON.parse(e.data), window.__defaults); pushSettings() })
+events.addEventListener('models', e => fillModels(JSON.parse(e.data), window.__defaults))
 events.addEventListener('msg', e => draw(JSON.parse(e.data)))
 </script>
 </body>

@@ -1,6 +1,6 @@
 import type { EngineInterface, Register } from 'claude-code'
 
-// The mod feeds the session to a local node server (server/server.mjs) and runs
+// The mod feeds the session (for Q&A and for auto-translating each reply, as the window's saved settings say) to a local node server (server/server.mjs) and runs
 // the Claude-side model calls the server asks for. Every command answer is
 // display-only, so nothing here reaches the main session's requests.
 
@@ -43,7 +43,7 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
     await $.command.register({ name: 'he-ui', description: 'Open the Hebrew side window for this session' })
-    await $.command.register({ name: 'he-new', description: 'Start a fresh Hebrew side chat' })
+    await $.command.register({ name: 'he-new', description: 'Start a fresh Hebrew side chat (new conversation)' })
 
     const sessionId = await $.session.id()
     const child = $.process.spawn({
@@ -79,7 +79,7 @@ export const register: Register = on => {
 
   on('turn.complete', async ($, e, next) => {
     const done = await next(e)
-    if (e.agentId === undefined) await pushTranscript($, true)
+    if (e.agentId === undefined) await pushTranscript($, true).catch(err => $.ui.log(`he-sidecar: transcript push failed: ${err}`, { to: 'debug' }))
     return done
   })
 
