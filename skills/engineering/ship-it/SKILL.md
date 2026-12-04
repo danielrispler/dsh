@@ -23,5 +23,6 @@ Each step does what the doc says for it; a step the doc leaves out uses the defa
 3. **Stacked PRs.** Retarget every open PR based on the merged branch (`gh pr list --base <branch>`) to the default branch before anything is deleted. Rebase one only when no worktree holds its branch (`git worktree list`); otherwise report that it needs a rebase. After a squash merge use `git rebase --onto <default> <merged PR's head commit> <its branch>`.
 4. **Clean up** the merged branch: its worktree, the local branch, then the remote branch.
 5. **After the merge**, the doc's own steps (closing the issue, pulling the default branch, rebuilding).
+6. **Tell this repo's other sessions.** List the peer Claude sessions (`ListAgents`). A session's name starts with its folder's name, so pick only those whose name starts with the repo's folder name or the folder name of one of its worktrees (`git worktree list`). Send each one a notice (`SendMessage`): "PR #<n> (<title>) was merged to <default branch>. This is a notice only: do not stop or change your current work for it. Pull or rebase when you reach a natural stopping point." Message no other session. When none match, skip this step without comment.
 
-Done when the PR shows merged, every stacked PR is retargeted, and each step of the doc is done or reported as not possible with its reason.
+Done when the PR shows merged, every stacked PR is retargeted, each step of the doc is done or reported as not possible with its reason, and the report names the sessions that were sent the notice.
