@@ -42,7 +42,10 @@ plugins (commands + agents + hooks + skills), most vendored from
 and the repo's [`.claude-plugin/marketplace.json`](.claude-plugin/marketplace.json) is the
 authoritative catalog (23 plugins). `truce`, which settles contradictions between skills,
 now lives in its own repo and marketplace:
-[`danielrispler/skill-truce`](https://github.com/danielrispler/skill-truce).
+[`danielrispler/skill-truce`](https://github.com/danielrispler/skill-truce). `sidechat`
+(formerly `he-sidecar`), a side window that mirrors a live session in your own language and
+answers follow-up questions off the main context, lives in
+[`danielrispler/claude-code-sidechat`](https://github.com/danielrispler/claude-code-sidechat) (private while v1 is built).
 
 Skills and plugins are **separate lanes**: the `skills` CLI installs skills, the marketplace
 installs plugins.
