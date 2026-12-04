@@ -19,6 +19,7 @@
     "explanatory-output-style@dsh": true,
     "feature-dev@dsh": true,
     "frontend-design@dsh": true,
+    "he-sidecar@dsh": true,
     "hookify@dsh": true,
     "learning-output-style@dsh": true,
     "math-olympiad@dsh": true,
