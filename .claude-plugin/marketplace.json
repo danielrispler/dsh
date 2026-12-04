@@ -60,11 +60,6 @@
       "description": "Frontend design skill for UI/UX implementation"
     },
     {
-      "name": "he-sidecar",
-      "source": "./plugins/he-sidecar",
-      "description": "A Hebrew side window for a Claude Code session: auto-translate each reply and ask follow-up questions in Hebrew, answered off the main context (Gemini API by default, so no Claude quota)."
-    },
-    {
       "name": "hookify",
       "source": "./plugins/hookify",
       "description": "Easily create hooks to prevent unwanted behaviors by analyzing conversation patterns"

@@ -1,7 +1,0 @@
-{
-  "name": "he-sidecar",
-  "version": "0.1.0",
-  "description": "A Hebrew side window for a Claude Code session: auto-translate each reply and ask follow-up questions in Hebrew, answered off the main context (Gemini API by default, so no Claude quota).",
-  "author": { "name": "Daniel Rispler" },
-  "license": "MIT"
-}
