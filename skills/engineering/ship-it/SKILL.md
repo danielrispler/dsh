@@ -1,10 +1,10 @@
 ---
 name: ship-it
-description: Merge a PR by this repo's merge procedure. Runs only when the user types it; takes the PR number.
+description: Merge a PR by this repo's merge procedure, or only clean up after it when the PR is already merged. Runs only when the user types it; takes the PR number.
 disable-model-invocation: true
 ---
 
-Merge PR $ARGUMENTS. The user typed this, so the merge is asked for.
+Merge PR $ARGUMENTS, or clean up after it if it is already merged. The user typed this, so the merge is asked for.
 
 ## The repo's doc
 
@@ -14,6 +14,10 @@ Read `docs/agents/ship.md` at the repository's root. When it is absent, say "thi
 
 Each step does what the doc says for it; a step the doc leaves out uses the default here.
 
+0. **State.** Read the PR's state (`gh pr view <n> --json state,headRefName,headRefOid`).
+   - `OPEN`: run every step below.
+   - `MERGED`: skip steps 1–2 and run 3–5. Skip any part whose target is already gone, such as a remote branch that was deleted on merge.
+   - `CLOSED` (not merged): stop and report it; clean up nothing.
 1. **Checks.** Wait for the PR's checks to finish (default: `gh pr checks <n> --watch` as a background task). A fresh push can report "no checks" before CI registers them: when the PR's repo has CI, wait until checks are listed, then watch them. On a red check, stop and report it with its output.
 2. **Merge** (default: `gh pr merge <n> --squash`, keeping the remote branch).
 3. **Stacked PRs.** Retarget every open PR based on the merged branch (`gh pr list --base <branch>`) to the default branch before anything is deleted. Rebase one only when no worktree holds its branch (`git worktree list`); otherwise report that it needs a rebase. After a squash merge use `git rebase --onto <default> <merged PR's head commit> <its branch>`.

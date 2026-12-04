@@ -23,7 +23,7 @@ _Skills for daily code work._
 | [dsh-visual](skills/engineering/dsh-visual/SKILL.md) | Shared workflow and tools for the dsh explainers: build with verified source references, check rendering. |
 | [release](skills/engineering/release/SKILL.md) | Prepare the repo's next release as a Release PR, by the repo's `docs/agents/release.md`. |
 | [setup-dsh](skills/engineering/setup-dsh/SKILL.md) | Configure a repo for the dsh skills that need per-repo settings (`docs/agents/*.md`). |
-| [ship-it](skills/engineering/ship-it/SKILL.md) | Merge a PR by the repo's `docs/agents/ship.md`. |
+| [ship-it](skills/engineering/ship-it/SKILL.md) | Merge a PR by the repo's `docs/agents/ship.md`, or only clean up if it is already merged. |
 | [ticket-routing](skills/engineering/ticket-routing/SKILL.md) | Route each ticket to a model tier and effort (`strong`/`medium`/`cheap`), so easy tickets run on cheaper models. Setup and evidence: [README](skills/engineering/ticket-routing/README.md). |
 
 ### Productivity
