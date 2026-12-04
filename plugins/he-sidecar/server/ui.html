@@ -2,6 +2,7 @@
 <html lang="he" dir="rtl">
 <head>
 <meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>__TITLE__</title>
 <style>
@@ -50,6 +51,10 @@
   .row { display: flex; gap: 6px; }
   textarea { flex: 1; resize: none; padding: 6px 8px; min-height: 40px; max-height: 160px; unicode-bidi: plaintext; }
   .empty { color: var(--dim); text-align: center; margin-top: 30px; }
+  table { border-collapse: collapse; margin: 6px 0; font-size: 14px; }
+  th, td { border: 1px solid var(--line); padding: 3px 8px; unicode-bidi: plaintext; }
+  #banner { display: none; padding: 6px 12px; background: #3d2a17; color: var(--warn); font-size: 13px; }
+  #banner.show { display: block; }
 </style>
 </head>
 <body>
@@ -63,6 +68,7 @@
   <label>מנוע <select id="auto-engine"></select></label>
   <button id="new-chat">שיחה חדשה</button>
 </header>
+<div id="banner" role="status"></div>
 <main id="log"><div class="empty">שאל שאלה על הסשן, או הפעל תרגום אוטומטי.</div></main>
 <footer>
   <div class="chips">
@@ -85,11 +91,16 @@ const post = (path, body) => fetch(path, {
 
 // ---- tiny markdown: fences, inline code, bold, italics, links, headings, lists
 const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
-const inline = s => esc(s)
-  .replace(/`([^`]+)`/g, '<code>$1</code>')
-  .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-  .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>')
-  .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+// Code spans are set aside first, so bold/italic/link rules never touch their text.
+function inline(s) {
+  const spans = []
+  const out = esc(s).replace(/`([^`]+)`/g, (_, c) => `\u0000${spans.push(c) - 1}\u0000`)
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>')
+    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+  return out.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${spans[i]}</code>`)
+}
+const cells = line => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim())
 function md(src) {
   const out = []
   const lines = src.split('\n')
@@ -102,6 +113,15 @@ function md(src) {
       const body = []
       while (++i < lines.length && !/^\s*```/.test(lines[i])) body.push(lines[i])
       out.push(`<pre><code>${esc(body.join('\n'))}</code></pre>`)
+      continue
+    }
+    if (/^\s*\|.*\|\s*$/.test(line) && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1] ?? '')) {
+      closeList()
+      const head = cells(line)
+      const rows = []
+      i++
+      while (i + 1 < lines.length && /^\s*\|.*\|\s*$/.test(lines[i + 1])) rows.push(cells(lines[++i]))
+      out.push(`<table><thead><tr>${head.map(c => `<th>${inline(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${inline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`)
       continue
     }
     const h = line.match(/^(#{1,4})\s+(.*)/)
@@ -130,7 +150,7 @@ function foot(meta) {
   const badge = free ? '<span class="badge zero">Claude tokens: 0</span>'
     : `<span class="badge cost">Claude tokens: ${meta.claudeTokens ?? '?'}</span>`
   const t = meta.tokens ? Object.entries(meta.tokens).filter(([, v]) => v != null).map(([k, v]) => `${k} ${v}`).join(' · ') : ''
-  return `<div class="foot">${badge}${esc(modelLabels['agy:' + meta.model] ?? meta.model)} · ${meta.seconds.toFixed(1)}s${t ? ' · ' + esc(t) : ''}</div>`
+  return `<div class="foot">${badge}${esc(meta.model)} · ${meta.seconds.toFixed(1)}s${t ? ' · ' + esc(t) : ''}</div>`
 }
 function draw(m) {
   $('log').querySelector('.empty')?.remove()
@@ -148,13 +168,15 @@ function fillModels(models, defaults) {
   for (const [sel, key, def] of [[$('qa-model'), 'qaModel', defaults.qa], [$('auto-engine'), 'autoEngine', defaults.auto]]) {
     const groups = {}
     for (const m of models) {
-      if (key === 'auto' && m.id === 'claude:fork') continue
+      if (key === 'autoEngine' && m.id === 'claude:fork') continue
       ;(groups[m.group] ??= []).push(m)
     }
     sel.innerHTML = Object.entries(groups).map(([g, ms]) =>
       `<optgroup label="${esc(g)}">${ms.map(m => `<option value="${esc(m.id)}">${esc(m.label)}</option>`).join('')}</optgroup>`).join('')
     const want = settings[key] ?? def
-    sel.value = models.some(m => m.id === want) ? want : def
+    // Never fall back to a Claude model: that would spend Claude quota unasked.
+    const firstGemini = models.find(m => m.id.startsWith('gemini:'))?.id ?? ''
+    sel.value = models.some(m => m.id === want) ? want : models.some(m => m.id === def) ? def : firstGemini
   }
 }
 
@@ -172,16 +194,30 @@ $('qa-model').onchange = e => save({ qaModel: e.target.value })
 $('auto').onchange = e => save({ autoTranslate: e.target.checked })
 $('auto-engine').onchange = e => save({ autoEngine: e.target.value })
 $('new-chat').onclick = () => post('/reset', {})
-const ask = q => { if (q.trim()) post('/ask', { question: q.trim(), scope, model: $('qa-model').value }) }
-$('send').onclick = () => { ask($('input').value); $('input').value = '' }
+const ask = async q => {
+  if (!q.trim()) return false
+  try { return (await post('/ask', { question: q.trim(), scope, model: $('qa-model').value })).ok } catch { return false }
+}
+$('send').onclick = async () => {
+  const q = $('input').value
+  if (await ask(q)) { if ($('input').value === q) $('input').value = '' } else banner('השרת לא זמין. הרץ ‎/he-ui‎ שוב.')
+}
 $('input').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('send').click() } }
 document.querySelectorAll('.chips button').forEach(b => { b.onclick = () => ask(b.dataset.q) })
+
+// ---- status
+const STATUS = {
+  'missing-key': 'אין מפתח Gemini API: הגדר GEMINI_API_KEY או ‎~/.config/he-sidecar/gemini-api-key‎. בינתיים זמינים רק מודלי Claude.',
+  'models-failed': 'לא הצלחתי לטעון את רשימת מודלי Gemini. בדוק את המפתח והחיבור.',
+}
+function banner(text) { $('banner').textContent = text || ''; $('banner').classList.toggle('show', !!text) }
 
 // ---- live updates
 const events = new EventSource('/events?t=' + TOKEN)
 events.addEventListener('snapshot', e => {
   const s = JSON.parse(e.data)
   settings = s.settings
+  banner(STATUS[s.status])
   $('auto').checked = !!settings.autoTranslate
   setScope(settings.scope === 'full' ? 'full' : 'last', false)
   window.__defaults = s.defaults
@@ -189,7 +225,13 @@ events.addEventListener('snapshot', e => {
   $('log').innerHTML = s.chat.length ? '' : '<div class="empty">שאל שאלה על הסשן, או הפעל תרגום אוטומטי.</div>'
   s.chat.forEach(draw)
 })
-events.addEventListener('models', e => fillModels(JSON.parse(e.data), window.__defaults))
+events.addEventListener('models', e => {
+  const d = JSON.parse(e.data)
+  banner(STATUS[d.status])
+  fillModels(d.models, window.__defaults)
+})
+events.onerror = () => { if (events.readyState === EventSource.CLOSED) banner('החיבור לשרת נסגר. הרץ ‎/he-ui‎ שוב.') }
+events.onopen = () => { if ($('banner').textContent.startsWith('החיבור')) banner('') }
 events.addEventListener('msg', e => draw(JSON.parse(e.data)))
 </script>
 </body>

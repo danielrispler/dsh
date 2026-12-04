@@ -1,13 +1,16 @@
 import type { EngineInterface, Register } from 'claude-code'
 
-// The mod feeds the session (for Q&A and for auto-translating each reply, as the window's saved settings say) to a local node server (server/server.mjs) and runs
-// the Claude-side model calls the server asks for. Every command answer is
-// display-only, so nothing here reaches the main session's requests.
+// The mod starts a local node server (server/server.mjs) the first time /he-ui
+// runs, feeds it the session after each main turn, and runs the Claude-side
+// model calls it asks for. Every command answer is display-only, so nothing
+// here reaches the main session's requests.
 
 const TOOL_TEXT_CAP = 3000
+const READY_TIMEOUT_MS = 10_000
 
 type Msg = { role: 'user' | 'assistant'; text: string; isPrompt: boolean; tools: string[] }
 type Server = { url: string; token: string }
+type Line = { type?: string; url?: string; token?: string; id?: string; prompt?: string; system?: string }
 
 const clip = (s: string) =>
   s.length > TOOL_TEXT_CAP ? `${s.slice(0, TOOL_TEXT_CAP)}\n…[cut ${s.length - TOOL_TEXT_CAP} chars]` : s
@@ -15,6 +18,7 @@ const clip = (s: string) =>
 const shown = (text: string) => ({ text, isTextDisplayOnly: true as const })
 
 let server: Server | undefined
+let starting: Promise<Server | undefined> | undefined
 
 async function post($: EngineInterface, path: string, body: unknown) {
   if (!server) return
@@ -26,6 +30,7 @@ async function post($: EngineInterface, path: string, body: unknown) {
 }
 
 async function pushTranscript($: EngineInterface, isTurnEnd: boolean) {
+  if (!server) return
   const messages = await $.session.messages()
   if ('deny' in messages) return
   const out: Msg[] = messages.map(m => ({
@@ -39,63 +44,93 @@ async function pushTranscript($: EngineInterface, isTurnEnd: boolean) {
   await post($, '/transcript', { messages: out, isTurnEnd })
 }
 
+// One Claude call the server asked for; its answer (or failure) always goes back.
+async function runClaude($: EngineInterface, m: Line) {
+  try {
+    const r = m.type === 'fork'
+      ? await $.model.fork({ prompt: m.prompt ?? '' })
+      : await $.model.complete({ model: 'haiku', prompt: m.prompt ?? '', system: m.system })
+    await post($, '/model-result', r.isAnswered
+      ? { id: m.id, ok: true, text: r.text, usage: r.usage }
+      : { id: m.id, ok: false, error: r.reason })
+  } catch (err) {
+    await post($, '/model-result', { id: m.id, ok: false, error: String(err) }).catch(() => undefined)
+  }
+}
+
+// Starts the server once; resolves when it prints its address, or undefined.
+function startServer($: EngineInterface, cwd: string): Promise<Server | undefined> {
+  if (server) return Promise.resolve(server)
+  if (starting) return starting
+  starting = new Promise(resolve => {
+    void $.clock.sleep(READY_TIMEOUT_MS).then(() => resolve(undefined))
+    void (async () => {
+      const child = $.process.spawn({
+        argv: ['node', `${$.plugin.root}/server/server.mjs`, '--session', await $.session.id(), '--cwd', cwd],
+      })
+      let buffer = ''
+      try {
+        // The loop lives as long as the module: leaving it kills node.
+        for await (const piece of child) {
+          if (!('stream' in piece) || piece.stream !== 'stdout') continue
+          buffer += piece.text
+          let nl: number
+          while ((nl = buffer.indexOf('\n')) >= 0) {
+            const line = buffer.slice(0, nl)
+            buffer = buffer.slice(nl + 1)
+            let m: Line
+            try { m = JSON.parse(line) } catch { continue }
+            if (m.type === 'ready' && m.url && m.token) {
+              server = { url: m.url, token: m.token }
+              resolve(server)
+            }
+            if ((m.type === 'fork' || m.type === 'haiku') && m.id) void runClaude($, m)
+          }
+        }
+      } catch (err) {
+        $.ui.log(`he-sidecar: server stream failed: ${err}`, { to: 'debug' })
+      } finally {
+        server = undefined
+        starting = undefined
+        resolve(undefined)
+      }
+    })()
+  })
+  return starting
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
     await $.command.register({ name: 'he-ui', description: 'Open the Hebrew side window for this session' })
-    await $.command.register({ name: 'he-new', description: 'Start a fresh Hebrew side chat (new conversation)' })
-
-    const sessionId = await $.session.id()
-    const child = $.process.spawn({
-      argv: ['node', `${$.plugin.root}/server/server.mjs`, '--session', sessionId, '--cwd', e.cwd],
-    })
-    // The loop lives as long as the session (or the module): leaving it kills node.
-    void (async () => {
-      let buffer = ''
-      for await (const piece of child) {
-        if (!('stream' in piece) || piece.stream !== 'stdout') continue
-        buffer += piece.text
-        let nl: number
-        while ((nl = buffer.indexOf('\n')) >= 0) {
-          const line = buffer.slice(0, nl)
-          buffer = buffer.slice(nl + 1)
-          let m: { type?: string; url?: string; token?: string; id?: string; prompt?: string; system?: string }
-          try { m = JSON.parse(line) } catch { continue }
-          if (m.type === 'ready' && m.url && m.token) server = { url: m.url, token: m.token }
-          if ((m.type === 'fork' || m.type === 'haiku') && m.id && m.prompt) {
-            const r = m.type === 'fork'
-              ? await $.model.fork({ prompt: m.prompt })
-              : await $.model.complete({ model: 'haiku', prompt: m.prompt, system: m.system })
-            await post($, '/model-result', r.isAnswered
-              ? { id: m.id, ok: true, text: r.text, usage: r.usage }
-              : { id: m.id, ok: false, error: r.reason })
-          }
-        }
-      }
-      server = undefined
-    })()
+    await $.command.register({ name: 'he-new', description: 'Start a fresh Hebrew side chat' })
     return started
   })
 
   on('turn.complete', async ($, e, next) => {
     const done = await next(e)
-    if (e.agentId === undefined) await pushTranscript($, true).catch(err => $.ui.log(`he-sidecar: transcript push failed: ${err}`, { to: 'debug' }))
+    if (e.agentId === undefined) {
+      await pushTranscript($, true).catch(err => $.ui.log(`he-sidecar: transcript push failed: ${err}`, { to: 'debug' }))
+    }
     return done
   })
 
   on('command.run', { command: 'he-ui' }, async $ => {
-    if (!server) return shown('he-sidecar: the server is not running (is `node` on PATH?).')
+    const ready = await startServer($, await $.session.cwd())
+    if (!ready) return shown('he-sidecar: the server did not start (is `node` on PATH?).')
     await pushTranscript($, false)
-    const url = `${server.url}/?t=${server.token}`
+    const url = `${ready.url}/?t=${ready.token}`
     const opened = await $.process.run(
       ['open', '-na', 'Google Chrome', '--args', `--app=${url}`, '--window-size=520,1000'],
     ).catch(() => undefined)
-    return shown(opened?.exitCode === 0 ? `he-sidecar: opened ${url}` : `he-sidecar: open ${url}`)
+    if (opened?.exitCode === 0) return shown('he-sidecar: opened the Hebrew window.')
+    await $.process.run(['open', url]).catch(() => undefined)
+    return shown('he-sidecar: opened the Hebrew window in your default browser.')
   })
 
   on('command.run', { command: 'he-new' }, async $ => {
     await post($, '/reset', {})
-    return shown('he-sidecar: new side chat.')
+    return shown(server ? 'he-sidecar: new side chat.' : 'he-sidecar: no window yet; run /he-ui.')
   })
 
   on('session.end', async ($, e, next) => {
