@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -39,9 +39,12 @@ try {
     writeFileSync(join(fixture, dir, "implement/SKILL.md"), "test");
   }
   writeFileSync(join(fixture, "gh"), '#!/bin/sh\nprintf "%s" "${PR_RESULT:-[]}"\n', { mode: 0o700 });
+  const alias = join(fixture, "linked-session.mjs");
+  symlinkSync(tool, alias);
 
   for (const client of ["claude", "codex", "agy"]) {
     const id = `${client}-fixture`;
+    const state = join(fixture, ".local/state/dsh-workflow", `${client}-${id}.json`);
     const agy = client === "agy";
     const prompt = "/workflow-implement ticket 12";
     const draft = { isDraft: true, headRefName: "feature", baseRefName: "main", isCrossRepository: false, url: "https://example.invalid/12" };
@@ -50,9 +53,12 @@ try {
         ? { hookEventName: event, conversationId: id, cwd, ...fields }
         : { hook_event_name: event, session_id: id, cwd, ...fields }, extraEnv));
     const idle = agy ? { terminationReason: "NO_TOOL_CALL", fullyIdle: true } : {};
+    const continuing = { ...idle, [agy ? "continuationActive" : "stop_hook_active"]: true };
     assert.deepEqual(hook("Stop", tree, idle), {});
     if (agy) {
-      const start = { lastUserInput: prompt, toolCall: { name: "run_command", args: { CommandLine: `node "${tool}" start agy ticket` } } };
+      const terminal = (command, lastUserInput = prompt) =>
+        ({ lastUserInput, toolCall: { name: "run_command", args: { CommandLine: command } } });
+      const start = terminal(`node "${alias}" start agy ticket`);
       const ordinary = {
         lastUserInput: "inspect only",
         toolCall: { name: "run_command", args: { CommandLine: "git status --short" } },
@@ -62,7 +68,11 @@ try {
       assert.equal(unauthorized.decision, "deny");
       assert.match(unauthorized.reason, /Explicitly invoke workflow-implement/);
       assert.equal(hook("PreToolUse", root, start).decision, "deny");
-      assert.equal(hook("PreToolUse", tree, start).decision, "allow");
+      assert.match(hook("PreToolUse", tree, start).overwrite.CommandLine, /^printf /);
+      assert.ok(existsSync(state));
+      assert.match(hook("PreToolUse", tree, terminal(`node "${alias}" pause agy`)).overwrite.CommandLine, /Workflow paused/);
+      assert.ok(!existsSync(state));
+      assert.match(hook("PreToolUse", tree, start).overwrite.CommandLine, /^printf /);
     } else {
       const args = ["start", client, "ticket", ...(client === "claude" ? [id] : [])];
       const extra = client === "codex" ? { CODEX_SESSION_ID: id } : {};
@@ -72,10 +82,15 @@ try {
       assert.equal(output(invoke(tree, args, undefined, extra)).root, tree);
     }
     assert.deepEqual(output(invoke(tree, ["pr", client], undefined, { PR_RESULT: JSON.stringify([draft]) })), draft);
+    assert.deepEqual(hook("Stop", root, idle), {});
+    assert.deepEqual(hook("Stop", tree, { ...idle, cwd: undefined }), {});
     const missing = hook("Stop", tree, idle);
     assert.equal(missing.decision, agy ? "continue" : "block");
     assert.match(missing.reason, /open its PR/);
-    assert.deepEqual(hook("Stop", tree, idle), {});
+    assert.deepEqual(hook("Stop", tree, continuing), {});
+    assert.ok(existsSync(state));
+    assert.deepEqual(hook("Stop", tree, continuing, { PR_RESULT: JSON.stringify([{ ...draft, isDraft: false }]) }), {});
+    assert.ok(!existsSync(state));
   }
   console.log("Claude, Codex, and Antigravity hook payload fixtures passed.");
 } finally {

@@ -104,16 +104,19 @@ function receiveHook(client, payload) {
   if (client === "agy" && event === "PreToolUse") {
     if (payload.toolCall?.name !== "run_command") return { decision: "allow" };
     const command = payload.toolCall?.args?.CommandLine;
-    const prefix = `node "${import.meta.filename}"`;
-    if (command === `${prefix} pause agy`) {
+    const match = /^node "(\/[^"\r\n]+)" (?:pause agy|start agy (ticket|spec))$/.exec(command);
+    if (!match || match[0] !== command) return { decision: "allow" };
+    try {
+      if (realpathSync(match[1]) !== import.meta.filename) return { decision: "allow" };
+    } catch {
+      return { decision: "allow" };
+    }
+    const kind = match[2];
+    if (!kind) {
       record(client, id, () => null);
       return { decision: "allow", overwrite: { CommandLine: "printf 'Workflow paused.\\n'" } };
     }
-    if (command !== `${prefix} start agy ticket` && command !== `${prefix} start agy spec`) {
-      return { decision: "allow" };
-    }
-    const kind = launchIntent(payload.lastUserInput);
-    if (!kind || command !== `${prefix} start agy ${kind}`) {
+    if (launchIntent(payload.lastUserInput) !== kind) {
       return { decision: "deny", reason: invocationRequired };
     }
     try {
@@ -125,13 +128,17 @@ function receiveHook(client, payload) {
       return { decision: "deny", reason: error.message };
     }
   }
-  if (event !== "Stop" || payload.stop_hook_active || payload.continuationActive ||
+  if (event !== "Stop" || typeof payload.cwd !== "string" || !payload.cwd ||
       (client === "agy" && (payload.terminationReason !== "NO_TOOL_CALL" || !payload.fullyIdle))) return {};
   const active = record(client, id);
-  if (!active?.root || active.continued) return {};
-  let reason;
+  if (!active?.root) return {};
   try {
     if (!sameWorktree(active, workspace(payload.cwd))) return {};
+  } catch {
+    return {};
+  }
+  let reason;
+  try {
     const pr = currentPr(active);
     if (pr && !pr.isDraft) {
       record(client, id, () => null);
@@ -142,6 +149,7 @@ function receiveHook(client, payload) {
   } catch {
     reason = "The workflow could not verify its PR. Report the blocker if verification remains unavailable.";
   }
+  if (active.continued || payload.stop_hook_active || payload.continuationActive) return {};
   record(client, id, () => ({ ...active, continued: true }));
   return { decision: client === "agy" ? "continue" : "block", reason };
 }

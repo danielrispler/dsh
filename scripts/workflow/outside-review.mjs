@@ -156,25 +156,41 @@ const safe = (f, otherwise) => {
 
 // Runs `agy` without blocking, so a signal still reaches this script while the review runs.
 // `started` gets the child; past `limit` milliseconds it is ended, as agy's own exit code 3.
-export const spawned = (args, more, limit, started) =>
+export const spawned = (args, more, limit, started = () => {}, signal) =>
   new Promise((done) => {
-    const child = spawn("agy", args, { ...more, stdio: ["ignore", "pipe", "pipe"] });
+    const group = process.platform !== "win32";
+    const child = spawn("agy", args, { ...more, detached: group, stdio: ["ignore", "pipe", "pipe"] });
     started(child);
     const out = { stdout: "", stderr: "" };
+    const terminate = () => {
+      if (!child.pid) return;
+      // Hooks can still be writing when agy is interrupted. Stop the whole process group.
+      try {
+        if (group) process.kill(-child.pid, "SIGKILL");
+        else child.kill("SIGKILL");
+      } catch (error) {
+        if (error.code !== "ESRCH") throw error;
+      }
+    };
     let late = false;
     const timer = setTimeout(() => {
       late = true;
-      child.kill();
+      terminate();
     }, limit);
+    if (signal?.aborted) terminate();
+    else signal?.addEventListener("abort", terminate, { once: true });
+    const finish = (result) => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", terminate);
+      done({ ...out, ...result });
+    };
     child.stdout.on("data", (data) => (out.stdout += data));
     child.stderr.on("data", (data) => (out.stderr += data));
     child.on("error", (error) => {
-      clearTimeout(timer);
-      done({ ...out, status: null, missing: /** @type {NodeJS.ErrnoException} */ (error).code === "ENOENT" });
+      finish({ status: null, missing: /** @type {NodeJS.ErrnoException} */ (error).code === "ENOENT" });
     });
     child.on("close", (status) => {
-      clearTimeout(timer);
-      done({ ...out, status: late ? 3 : status });
+      finish({ status: late ? 3 : status });
     });
   });
 
@@ -212,23 +228,20 @@ export const review = async (opts, { baseRef, decide, focus = "Look for correctn
   const folder = realpathSync(mkdtempSync(join(tmpdir(), "outside-review-")));
   const repo = join(folder, "repo");
   const log = join(folder, "hook.log");
-  let child = null;
   const cleanup = () => {
-    safe(() => git("worktree", "remove", "--force", repo));
-    // An agy that is still ending may write its hook's log meanwhile: try again, and prune either way.
-    safe(() => rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+    try {
+      git("worktree", "remove", "--force", "--force", repo);
+    } catch (error) {
+      // An interrupted or failed `worktree add` can leave an unregistered directory.
+      // If Git still owns the path, keep it available for a targeted retry.
+      if (git("worktree", "list", "--porcelain", "-z").split("\0").includes(`worktree ${repo}`)) throw error;
+    }
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   };
-  // Killed mid-review (Ctrl-C, a stopped background task): end agy and leave no worktree behind.
-  // The handler stays on: a second signal with no handler would end it halfway through the cleanup.
-  let ending = false;
+  // Wait for agy's close event before touching its workspace.
+  const abort = new AbortController();
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"];
-  const onSignal = () => {
-    if (ending) return;
-    ending = true;
-    child?.kill();
-    cleanup();
-    process.exit(1);
-  };
+  const onSignal = () => abort.abort();
   for (const signal of signals) process.on(signal, onSignal);
   const lines = [];
   try {
@@ -241,8 +254,8 @@ export const review = async (opts, { baseRef, decide, focus = "Look for correctn
     writeFileSync(join(folder, "review/schema.json"), JSON.stringify(SCHEMA));
     readOnly(folder, log);
     const call = agyCall(opts, { schema: join(folder, "review/schema.json"), prompt: brief(folder, focus), env: process.env });
-    const ran = await spawned(call.args, { cwd: folder, env: call.env }, (TIMEOUT_MINUTES + 2) * 60_000, (c) => (child = c));
-    child = null;
+    const ran = await spawned(call.args, { cwd: folder, env: call.env }, (TIMEOUT_MINUTES + 2) * 60_000, undefined, abort.signal);
+    if (abort.signal.aborted) return;
     const decisions = hookDecisions(log);
     const result = outcome({ ...ran, reads: allowedReads(decisions) });
     const dirty = safe(() => git("-C", repo, "status", "--porcelain"), "");
@@ -273,8 +286,14 @@ export const review = async (opts, { baseRef, decide, focus = "Look for correctn
   } catch (error) {
     lines.push(`review unavailable: ${String(error.message ?? error).split("\n")[0]}`);
   } finally {
-    for (const signal of signals) process.off(signal, onSignal);
-    cleanup();
+    try {
+      cleanup();
+    } catch (error) {
+      console.error(`Warning: could not clean up outside review workspace ${folder}: ${error.message}`);
+    } finally {
+      for (const signal of signals) process.off(signal, onSignal);
+      if (abort.signal.aborted) process.exitCode = 1;
+    }
   }
   console.log([...lines, ...notes].join("\n"));
 };
