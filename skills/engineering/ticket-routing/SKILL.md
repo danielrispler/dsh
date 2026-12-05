@@ -77,5 +77,11 @@ When a ticket is worked in this session rather than by a spawned implementer (`i
 
 ## On Codex
 
-- **Models** come from the repo settings; Codex has no default mapping here.
+- **Default models** by tier:
+
+  | Tier | Model |
+  |------|-------|
+  | `strong` | `gpt-6.2-astra` |
+  | `medium` | `gpt-6.2-sol` |
+  | `cheap` | `gpt-6-luna` |
 - **Spawning.** Use `spawn_agent`, passing `model` and `reasoning_effort` from the route. Pass `reasoning_effort` even when the tool schema does not list it: `spawn_agent` accepts it (openai/codex#26948).

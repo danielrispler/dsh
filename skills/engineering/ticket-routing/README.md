@@ -29,25 +29,7 @@ Put your tier-to-model mapping (and any extra risk areas) in your repo's `AGENTS
 
 **Claude Code** needs nothing: with no mapping it uses `opus` / `sonnet` / `haiku`. Make sure `CLAUDE_CODE_EFFORT_LEVEL` and `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` are unset, since either overrides the per-ticket choice; the skill checks this at the start of a run.
 
-**Codex** and other harnesses need the mapping. A Codex example for `AGENTS.md`:
-
-```md
-## Ticket routing
-
-Spawn each ticket's implementer with `spawn_agent`, passing `model` from this table
-and `reasoning_effort` from the ticket's route (`medium` or `high`).
-
-| Tier   | model                       |
-|--------|-----------------------------|
-| strong | <YOUR-STRONGEST-CODEX-MODEL> |
-| medium | <YOUR-MID-TIER-CODEX-MODEL>  |
-| cheap  | <YOUR-FASTEST-CODEX-MODEL>   |
-
-`spawn_agent` accepts `reasoning_effort` even where its tool schema does not list it
-(openai/codex#26948): pass it anyway.
-```
-
-Replace the placeholders with model names your Codex install offers.
+**Codex** supplies defaults for all three tiers. See the [Codex model table](SKILL.md#on-codex) for the model IDs.
 
 **Routing needs subagents.** The model can only change between tickets when each ticket runs in its own spawned subagent (`implement-spec` does this; in Codex, `spawn_agent` per ticket). With `implement`, one ticket runs in your own session, so switch its model and effort to the route's before starting. A run that works through tickets one after another in a single session stays on one model, and the routes are then only labels.
 
