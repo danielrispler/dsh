@@ -8,7 +8,7 @@ Merge PR $ARGUMENTS, or clean up after it if it is already merged. The user type
 
 ## The repo's doc
 
-Read `docs/agents/ship.md` at the repository's root. When it is absent, say "this repo has no `docs/agents/ship.md`; run `/setup-dsh` first" and stop. The doc names, for this repo: the checks to wait on, the merge method, how stacked PRs and worktrees are handled, and the steps after the merge. Where it points to another document, read that and follow it as the doc.
+Read `docs/agents/ship.md` at the repository's root. When it is absent, say "this repo has no `docs/agents/ship.md`; run `/setup-dsh` first" and stop. The doc names, for this repo: the checks to run or wait on, the merge method, how stacked PRs and worktrees are handled, and the steps after the merge. Where it points to another document, read that and follow it as the doc.
 
 ## Steps
 
@@ -18,11 +18,11 @@ Each step does what the doc says for it; a step the doc leaves out uses the defa
    - `OPEN`: run every step below.
    - `MERGED`: skip steps 1–2 and run 3–5. Skip any part whose target is already gone, such as a remote branch that was deleted on merge.
    - `CLOSED` (not merged): stop and report it; clean up nothing.
-1. **Checks.** Run the repo's local checks and watch CI for the current PR head (default: `gh pr checks <n> --watch` as a background task). After each push, wait for configured CI checks to register. Inspect the failing output of any local or hosted check.
-   - If the output points to a transient infrastructure failure, retry the failed check once. If the same infrastructure failure recurs, report the blocker.
+1. **Checks.** Record the current PR head SHA. Run any local checks required by `docs/agents/ship.md` in a clean checkout of that SHA and watch configured CI for the same SHA (default: `gh pr checks <n> --watch` as a background task). After each push, wait for configured CI checks to register. Inspect the failing output of any local or hosted check.
+   - If the output points to a transient infrastructure failure, retry that check once on that SHA. If the retry fails for any infrastructure reason, stop and report the blocker. If it exposes a code or test failure, diagnose it as below.
    - For a clear issue within the PR's scope, fix it on the PR branch, verify the fix, then commit and push it. Repeat the checks on the new head. Preserve test coverage, assertions, and safeguards.
    - Continue debugging while concrete evidence supports the next attempt. Stop when a decision needs human judgment, the fix needs approval to expand scope, or no evidence-based next step remains. Briefly report the failing check, what you tried, and what is needed to proceed.
-2. **Merge** once the repo's checks pass for the current PR head (default: `gh pr merge <n> --squash --match-head-commit <verified-head-sha>`, keeping the remote branch). If the head changes before merge, return to step 1. Use the merged PR's final head commit in step 3.
+2. **Merge.** Once checks pass, use the repo's merge method (default: squash and keep the remote branch). Pin the merge request to the verified head SHA. Pass `--match-head-commit <verified-head-sha>` to every `gh pr merge` command, including the repo's configured command. For another merge tool, use its equivalent head SHA precondition. If it cannot enforce one, report the blocker. If the head changes, return to step 1. Use the merged PR's final head commit in step 3.
 3. **Stacked PRs.** Retarget every open PR based on the merged branch (`gh pr list --base <branch>`) to the default branch before anything is deleted. Rebase one only when no worktree holds its branch (`git worktree list`); otherwise report that it needs a rebase. After a squash merge use `git rebase --onto <default> <merged PR's head commit> <its branch>`.
 4. **Clean up** the merged branch: its worktree, the local branch, then the remote branch.
 5. **After the merge**, the doc's own steps (closing the issue, pulling the default branch, rebuilding).
