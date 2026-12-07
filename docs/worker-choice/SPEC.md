@@ -51,7 +51,7 @@ Claude Code always orchestrates. At the start of every `/implement-spec` run, be
   - Only Codex: every tier on Codex (strong on Codex's strong default).
   - Split by tier: strong on Claude; medium and cheap on Codex.
   - Split by percent: tickets sorted cheap, medium, strong (ties in ticket order); the first `ceil(n × share)` go to Codex at their tier's Codex model, the rest to Claude.
-  - Custom: free text parsed to tier → harness; any installed CLI accepted.
+  - Custom: free text parsed to tier → harness; only `claude`, `codex` and `agy` accepted, each only when installed.
 - **Fixed overrides, whatever the choice:** the final-review fixer runs on Claude at `strong · effort high`; a ticket whose brief names a real-agent trial or a command the user must run gets a Claude worker at its tier.
 - **Launching a Codex worker:** a background shell task in the ticket's worktree: `codex exec -C <worktree> -m <model> -c model_reasoning_effort=<effort> -s workspace-write -c sandbox_workspace_write.network_access=true --json -o <last-message file> "<brief>"`. The brief is the same brief a Claude implementer gets, plus "do not push or run `gh`". Flag names are from `codex exec --help` 0.174.0; the network-access key is unverified until the first run.
 - **Retry:** `codex exec resume <session id>` from the same worktree, with the failing check's tail; the session id comes from the JSON events.
@@ -72,7 +72,7 @@ Claude Code always orchestrates. At the start of every `/implement-spec` run, be
 
 - Orchestrating from Codex, Antigravity or any harness other than Claude Code (decision Q10); a `claude -p` launch path.
 - Reading plan status or quota from any CLI's credential or login files; quota-aware defaults.
-- A preset for Antigravity or OpenCode (reachable through custom).
+- A preset for Antigravity (reachable through custom) or OpenCode.
 - Remembering the last run's choice, or a per-repo default that skips the question.
 - Changes to `/implement`, which works a ticket in the current session.
 - Porting a scripted launcher's error handling; the skill stays instructions.
@@ -83,4 +83,4 @@ Claude Code always orchestrates. At the start of every `/implement-spec` run, be
 - Made without the user (Q15–Q19): the `codex exec` launch flags, with network access on in the sandbox because dependency installs need it (set aside: bypassing the sandbox); only spawning runs ask (set aside: asking in `/implement`); `<harness>/<model>` candidates in `Route outcome:`; `limit` on a usage-limit error and `silent` after 15 minutes without output (set aside: porting a scripted launcher); public skill text with no repo, person or path. A percent share that does not divide evenly rounds up in Codex's favour.
 - Codex model IDs are the skill's existing Codex defaults table; they change only there.
 - Accepted deviation from story 19, found by the [launch smoke check](codex-smoke.md): `workspace-write` lets a Codex worker read any file and write `/tmp` and `$TMPDIR`; it refuses writes elsewhere outside the worktree. Its `.git` is read-only too, so the orchestrator checks the worktree's base, commits and merges the integration branch tip for it.
-- OpenCode is left out of worker detection: the skill has no launch instructions for it.
+- OpenCode is left out of worker detection and custom mappings: the skill has no launch instructions for it.
