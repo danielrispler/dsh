@@ -54,11 +54,11 @@ Done when every ticket has a well-formed route line the user has seen.
 
 Launch a fresh worker with its own model and effort for each ticket, even for a linear chain.
 
-1. **Start of a run.** Run the harness section's pre-run check, when it has one. When Claude Code orchestrates, then ask the [worker choice](#on-claude-code-with-codex-workers) before any worker launches.
+1. **Start of a run.** Run the harness section's pre-run check, when it has one. When Claude Code orchestrates, then make the [worker choice](#worker-choice) before any worker launches.
 2. **At spawn time.** Re-read the ticket and re-check its route by the rules above. When the ticket grew, raise its tier and say why in the run's report; only the user lowers a tier. Read a missing or malformed route as `strong · effort high`; a `human` route is well-formed.
 3. **Launch** the implementer using the harness instructions below. Pass the tier's model and the route's effort on every call, including retries and escalations. The implementer that fixes a final code review's findings runs `strong · effort high`.
-4. **Escalation.** On a red check, resume the same implementer once with the check's failing tail (or launch a fresh one on the same tier when the harness cannot resume). A second red check, or an implementer that ends with an error, escalates the ticket one tier up at the same effort. Resolve the next model before discarding the previous worktree and branch and launching a fresh worker. If a `strong` ticket fails, report it to the user. Under a worker choice, escalation can cross harnesses: see [Escalation across harnesses](#on-claude-code-with-codex-workers).
-5. **Route outcome.** In each ticket's closing comment (or the PR body when no issue closes), add one line starting exactly `Route outcome:`: each attempt's tier·effort and candidate (`<harness>/<model>`), then its result (`pass`, `red`, `error`, or a Codex worker's `silent` or `limit`), joined by `→`. For example `Route outcome: cheap·medium codex/gpt-6-luna → red,red → medium·medium claude/sonnet → pass`. These lines are the evidence for retuning the rules.
+4. **Escalation.** On a red check, resume the same implementer once with the check's failing tail (or launch a fresh one on the same tier when the harness cannot resume). A second red check, or an implementer that ends with an error, escalates the ticket one tier up at the same effort. Resolve the next model before discarding the previous worktree and branch and launching a fresh worker. If a `strong` ticket fails, report it to the user. A ticket on Codex or `agy` escalates by [Escalation across harnesses](#escalation-across-harnesses).
+5. **Route outcome.** In each ticket's closing comment (or the PR body when no issue closes), add one line starting exactly `Route outcome:`: each attempt's tier·effort and candidate (`<CLI>/<model>`), then its result (`pass`, `red`, `error`, or a Codex worker's `silent` or `limit`), joined by `→`. For example `Route outcome: cheap·medium codex/gpt-6-luna → red,red → medium·medium codex/gpt-6.2-sol → pass`. These lines are the evidence for retuning the rules.
 
 ## Working a ticket in the current session
 
@@ -77,33 +77,39 @@ When working a ticket in the current session (`implement`), state the ticket's r
 - **Pre-run check.** Run `printenv CLAUDE_CODE_EFFORT_LEVEL CLAUDE_CODE_SUBAGENT_MODEL_FORCE`. When it prints anything, stop and ask the user to unset it: the first beats every per-call effort, the second every per-call model.
 - **Spawning.** Use an Agent call with `model` and `effort` set and without `subagent_type: "fork"`: a fork ignores a per-call model and effort.
 
-## On Claude Code, with Codex workers
+## On Claude Code, with Codex or agy workers
 
-When Claude Code orchestrates, the user picks each run's worker harness, and a ticket whose worker is Codex runs headless with `codex exec`, its model from the [Codex table](#on-codex). `/implement` never asks: it works in the current session.
+### Worker choice
 
-- **Worker choice.** Check which of `codex`, `agy` and `opencode` are installed with `command -v`. Ask one question, offering only the presets whose CLIs are installed (none, when only Claude Code is): only Claude Code, only Codex, split by tier, split by percent, custom. Resolve the answer to a tier → harness map, then each tier's model by [Models](#models) for its harness.
-  - Only Claude Code: every tier on Claude.
-  - Only Codex: every tier on Codex, `strong` on Codex's `strong` model.
-  - Split by tier: `strong` on Claude, `medium` and `cheap` on Codex.
-  - Split by percent: ask the share (25, 50, 75 or a typed number). Sort the tickets `cheap`, `medium`, `strong`, ties in ticket order. The first `ceil(tickets × share)` go to Codex, the rest to Claude.
-  - Custom: take a typed tier → harness mapping, such as "cheap agy, rest cc". Refuse a harness that is not installed, naming the installed ones, and ask again.
-  - Whatever the choice, Claude workers run the final-review fixer and any ticket whose brief names a real-agent trial or a command the user must run.
-  - State the choice and each tier's model in the run's report.
-- **Escalation across harnesses.** A ticket that fails on its last Codex tier goes to Claude `opus`. Under only Codex, a failed `strong` ticket stops: ask the user whether to hand it to Claude `opus` or move it to a follow-up.
-- **Launch** a background shell task from the ticket's worktree, with the events and last-message files outside the worktree so they stay out of its diff:
+Check which of `codex` and `agy` are installed with `command -v`. When neither is, run every ticket on Claude Code without asking. Otherwise ask one question, offering only the presets whose CLIs are installed:
+
+- Only Claude Code: every tier on Claude Code.
+- Only Codex: every tier on Codex.
+- Split by tier: `strong` on Claude Code, `medium` and `cheap` on Codex.
+- Split by percent: ask the share (25, 50, 75 or a typed number). Sort the tickets `cheap`, `medium`, `strong`, ties in ticket order. The first `ceil(tickets × share)` go to Codex, the rest to Claude Code.
+- Custom: take a typed tier → CLI mapping, such as "cheap agy, rest claude". Refuse a CLI that is not installed, naming the installed ones, and ask again.
+
+Then resolve each ticket's model by [Models](#models) for its harness. Whatever the choice, Claude Code runs the final-review fixer, and runs at its tier any ticket whose brief names a real-agent trial or a command the user must run. State the choice (`only Claude Code` when neither CLI is installed) and each tier's model in the run's report. Launch Codex workers by [Codex workers](#codex-workers) and `agy` workers by [On Antigravity CLI](#on-antigravity-cli-agy). Learn which plans and quota the user has by asking. Never read any CLI's login or credential files.
+
+### Escalation across harnesses
+
+A failed attempt on Codex or `agy` moves the ticket by its own tier, whichever preset placed it: `cheap` → `medium` on the same CLI; `medium` → Claude Code `opus`; `strong` → stop and ask the user whether to hand it to Claude Code `opus` or move it to a follow-up.
+
+### Codex workers
+
+- **Launch.** Confirm the ticket's worktree is on the integration branch tip. Write the brief to a file, then launch a background shell task from the worktree, with the brief, events and last-message files outside the worktree so they stay out of its diff:
   ```sh
-  codex exec -C <worktree> -m <model> -c model_reasoning_effort=<effort> -s workspace-write -c sandbox_workspace_write.network_access=true --json -o <last-message file> "<brief>" > <events file>
+  codex exec -C <worktree> -m <model> -c model_reasoning_effort=<effort> -s workspace-write -c sandbox_workspace_write.network_access=true --json -o <last-message file> - < <brief file> > <events file>
   ```
   The worker can write only inside the worktree and the temp dirs (`/tmp`, `$TMPDIR`), read any file, and reach the network. `.git` stays read-only, so it cannot commit.
-- **Brief.** The brief a Claude implementer gets, plus: "Leave your changes uncommitted. Do not push or run `gh`." The orchestrator does every commit, push and merge.
-- **Result.** When the task exits, the worker's final reply is in the last-message file. Run the ticket's checks in the worktree; on green, review `git status` and commit the worker's changes. A non-zero exit or a `turn.failed` event is `error`, unless it is `limit`.
+- **Brief.** The brief a Claude Code implementer gets, without its git steps (checking the worktree's base, merging the integration branch tip), plus: "Leave your changes uncommitted. Do not push or run `gh`."
+- **Result.** When the task exits, the worker's final reply is in the last-message file. Run the ticket's checks in the worktree; on green, review `git status`, commit the worker's changes and merge the integration branch tip in. A non-zero exit or a `turn.failed` event is `error`, unless it is `limit`.
 - **Retry.** The session id is the `thread_id` of the first event, `{"type":"thread.started","thread_id":"<session id>"}`. Resume it from the same worktree with every launch option repeated (options before `resume` set the resumed session's sandbox) and the failing check's tail in place of the brief:
   ```sh
-  codex exec -C <worktree> -m <model> -c model_reasoning_effort=<effort> -s workspace-write -c sandbox_workspace_write.network_access=true --json -o <last-message file> resume <session id> "<failing tail>" > <events file>
+  codex exec -C <worktree> -m <model> -c model_reasoning_effort=<effort> -s workspace-write -c sandbox_workspace_write.network_access=true --json -o <last-message file> resume <session id> - < <tail file> > <events file>
   ```
 - **`silent`.** The events file has not grown for 15 minutes. Kill the worker and escalate as for `error`.
-- **`limit`.** A `turn.failed` or `error` event, or the last message, says Codex's usage limit is reached. Stop the run, launch no more workers, and ask the user how to go on before spending Claude usage on the ticket.
-- **Credentials.** Learn which plans and quota the user has by asking. Never read any CLI's login or credential files.
+- **`limit`.** A `turn.failed` or `error` event, or the last message, says Codex's usage limit is reached. Launch no more workers, let running ones finish and take their results, then ask the user how to go on before spending Claude Code usage on the ticket.
 
 ## On Codex
 

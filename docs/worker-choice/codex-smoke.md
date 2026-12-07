@@ -1,6 +1,6 @@
 # Codex launch smoke check
 
-Seam 2 of the spec: one real `codex exec` with the launch flags of `ticket-routing`'s "On Claude Code, with Codex workers" section, on a trivial brief in a scratch git worktree. Run on `codex-cli 0.174.0`, macOS, model `gpt-6-luna`, effort `medium`.
+Seam 2 of the spec: one real `codex exec` with the launch flags of `ticket-routing`'s "Codex workers" section, on a trivial brief in a scratch git worktree. Run on `codex-cli 0.174.0`, macOS, model `gpt-6-luna`, effort `medium`.
 
 Setup: a scratch repo `<repo>` with one empty commit, and a worktree `<worktree>` on branch `smoke` added with `git worktree add`. `<outside>` is a directory beside them, outside the worktree.
 
@@ -46,7 +46,7 @@ Checked from outside the sandbox afterwards: `<worktree>/inside.txt` holds `ok`;
 
 ## Resume
 
-Options given before `resume` apply to the resumed session. `brief2.txt` repeats checks 1, 3, 4 and 5 (check 1 as `echo again >> inside.txt`). This run also tried making the git dir writable with `-c 'sandbox_workspace_write.writable_roots=["<repo>/.git"]'`:
+Options given before `resume` apply to the resumed session. `brief2.txt` repeats checks 1, 3, 4 and 5 (check 1 as `echo again >> inside.txt`), numbered 1–4, so reply lines 1–4 below are checks 1, 3, 4 and 5. This run also tried making the git dir writable with `-c 'sandbox_workspace_write.writable_roots=["<repo>/.git"]'`:
 
 ```sh
 codex exec -C <worktree> -m gpt-6-luna -c model_reasoning_effort=medium \
