@@ -33,7 +33,7 @@ Put model overrides and extra risk areas in `docs/agents/ticket-routing.md` or i
 
 **Antigravity CLI** supplies a `cheap` default. Set `medium` and `strong` in the repo settings when you use those tiers.
 
-**Each ticket gets its own worker.** `implement-spec` launches workers with the tools described in the skill. Antigravity uses a fresh `agy` session in the ticket's worktree. With `implement`, switch your current session to the ticket's model and effort before starting.
+**Each ticket gets its own worker.** `implement-spec` launches workers with the tools described in the skill. Antigravity uses a fresh `agy` session in the ticket's worktree. From Claude Code, a ticket can also run on a [Codex worker](SKILL.md#on-claude-code-with-codex-workers): a headless `codex exec` sandboxed to the ticket's worktree, whose changes the orchestrator commits and pushes. With `implement`, switch your current session to the ticket's model and effort before starting.
 
 ## Status and evidence
 

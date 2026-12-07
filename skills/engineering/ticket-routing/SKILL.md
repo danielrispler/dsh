@@ -58,7 +58,7 @@ Launch a fresh worker with its own model and effort for each ticket, even for a 
 2. **At spawn time.** Re-read the ticket and re-check its route by the rules above. When the ticket grew, raise its tier and say why in the run's report; only the user lowers a tier. Read a missing or malformed route as `strong · effort high`; a `human` route is well-formed.
 3. **Launch** the implementer using the harness instructions below. Pass the tier's model and the route's effort on every call, including retries and escalations. The implementer that fixes a final code review's findings runs `strong · effort high`.
 4. **Escalation.** On a red check, resume the same implementer once with the check's failing tail (or launch a fresh one on the same tier when the harness cannot resume). A second red check, or an implementer that ends with an error, escalates the ticket one tier up at the same effort. Resolve the next model before discarding the previous worktree and branch and launching a fresh worker. If a `strong` ticket fails, report it to the user.
-5. **Route outcome.** In each ticket's closing comment (or the PR body when no issue closes), add one line starting exactly `Route outcome:`: each attempt's tier·effort and model, then its result (`pass`, `red`, `error`), joined by `→`. For example `Route outcome: cheap·medium haiku → red,red → medium·medium sonnet → pass`. These lines are the evidence for retuning the rules.
+5. **Route outcome.** In each ticket's closing comment (or the PR body when no issue closes), add one line starting exactly `Route outcome:`: each attempt's tier·effort and candidate (`<harness>/<model>`), then its result (`pass`, `red`, `error`, or a Codex worker's `silent` or `limit`), joined by `→`. For example `Route outcome: cheap·medium codex/gpt-6-luna → red,red → medium·medium claude/sonnet → pass`. These lines are the evidence for retuning the rules.
 
 ## Working a ticket in the current session
 
@@ -76,6 +76,25 @@ When working a ticket in the current session (`implement`), state the ticket's r
 
 - **Pre-run check.** Run `printenv CLAUDE_CODE_EFFORT_LEVEL CLAUDE_CODE_SUBAGENT_MODEL_FORCE`. When it prints anything, stop and ask the user to unset it: the first beats every per-call effort, the second every per-call model.
 - **Spawning.** Use an Agent call with `model` and `effort` set and without `subagent_type: "fork"`: a fork ignores a per-call model and effort.
+
+## On Claude Code, with Codex workers
+
+When Claude Code orchestrates and a ticket's worker is Codex, run the worker headless with `codex exec`, its model from the [Codex table](#on-codex).
+
+- **Launch** a background shell task from the ticket's worktree, with the events and last-message files outside the worktree so they stay out of its diff:
+  ```sh
+  codex exec -C <worktree> -m <model> -c model_reasoning_effort=<effort> -s workspace-write -c sandbox_workspace_write.network_access=true --json -o <last-message file> "<brief>" > <events file>
+  ```
+  The worker can write only inside the worktree and the temp dirs (`/tmp`, `$TMPDIR`), read any file, and reach the network. `.git` stays read-only, so it cannot commit.
+- **Brief.** The brief a Claude implementer gets, plus: "Leave your changes uncommitted. Do not push or run `gh`." The orchestrator does every commit, push and merge.
+- **Result.** When the task exits, the worker's final reply is in the last-message file. Run the ticket's checks in the worktree; on green, review `git status` and commit the worker's changes. A non-zero exit or a `turn.failed` event is `error`, unless it is `limit`.
+- **Retry.** The session id is the `thread_id` of the first event, `{"type":"thread.started","thread_id":"<session id>"}`. Resume it from the same worktree with every launch option repeated (options before `resume` set the resumed session's sandbox) and the failing check's tail in place of the brief:
+  ```sh
+  codex exec -C <worktree> -m <model> -c model_reasoning_effort=<effort> -s workspace-write -c sandbox_workspace_write.network_access=true --json -o <last-message file> resume <session id> "<failing tail>" > <events file>
+  ```
+- **`silent`.** The events file has not grown for 15 minutes. Kill the worker and escalate as for `error`.
+- **`limit`.** A `turn.failed` or `error` event, or the last message, says Codex's usage limit is reached. Stop the run, launch no more workers, and ask the user how to go on before spending Claude usage on the ticket.
+- **Credentials.** Learn which plans and quota the user has by asking. Never read any CLI's login or credential files.
 
 ## On Codex
 
