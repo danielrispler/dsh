@@ -33,7 +33,7 @@ Summarise what is present and missing, then take the sections in order: one sect
 
 **Section C — Explanations.** The folder for explainer pages. Recommend the default `~/code-explanations/<project>/`; on that answer, write no file.
 
-**Section D — Ticket routing.** Risk areas this repo adds to `ticket-routing`'s list (a stored format, a protocol, a UI mechanism that breaks easily), and any change to its tier→model table. Recommend the defaults; on Claude Code that answer writes no file, and on another harness the file holds its tier→model mapping. Either way, offer one line for `AGENTS.md`: "When drafting tickets or spawning implementers, use `$ticket-routing`."
+**Section D — Ticket routing.** Read `ticket-routing` for model defaults by harness and tier. Ask about extra risk areas, model overrides, and models for tiers the repo uses that have no default. Write `docs/agents/ticket-routing.md` only for those repo settings. Either way, offer “When drafting tickets or spawning implementers, use `$ticket-routing`” for `AGENTS.md`.
 
 ## 3. Write
 

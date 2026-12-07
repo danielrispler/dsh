@@ -25,13 +25,17 @@ The routes appear in the breakdown you approve, so you can change any of them be
 
 ## Setup
 
-Put your tier-to-model mapping (and any extra risk areas) in your repo's `AGENTS.md` or `CLAUDE.md`.
+Put model overrides and extra risk areas in `docs/agents/ticket-routing.md` or in your repo's `AGENTS.md` or `CLAUDE.md`. Agent instructions take precedence over `docs/agents/ticket-routing.md`. Each tier without a repo override uses its [skill default](SKILL.md#models) when available.
 
-**Claude Code** needs nothing: with no mapping it uses `opus` / `sonnet` / `haiku`. Make sure `CLAUDE_CODE_EFFORT_LEVEL` and `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` are unset, since either overrides the per-ticket choice; the skill checks this at the start of a run.
+**Claude Code** defaults to `opus` / `sonnet` / `haiku`. Make sure `CLAUDE_CODE_EFFORT_LEVEL` and `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` are unset because they override the per-ticket choice. The skill checks this at the start of a run.
 
 **Codex** supplies defaults for all three tiers. See the [Codex model table](SKILL.md#on-codex) for the model IDs.
 
-**Routing needs subagents.** The model can only change between tickets when each ticket runs in its own spawned subagent (`implement-spec` does this; in Codex, `spawn_agent` per ticket). With `implement`, one ticket runs in your own session, so switch its model and effort to the route's before starting. A run that works through tickets one after another in a single session stays on one model, and the routes are then only labels.
+**Antigravity CLI** supplies a `cheap` default. Set `medium` and `strong` in the repo settings when you use those tiers.
+
+**Worker choice.** When Claude Code runs `implement-spec`, it asks once at the start who implements: only Claude Code, only Codex, split by tier, split by percent, or a custom mapping. It offers only the CLIs installed (`codex`, `agy`), needs no settings file, and never reads a CLI's login files, so you say which plans to use. The final-review fixer and tickets that need you to run something stay on Claude Code. A ticket that fails on Codex or `agy` climbs to `medium` there, then to Claude Code `opus`; a failed `strong` one waits for your call. `implement` does not ask.
+
+**Each ticket gets its own worker.** `implement-spec` launches workers with the tools described in the skill. Antigravity uses a fresh `agy` session in the ticket's worktree. From Claude Code, a ticket can also run on a [Codex worker](SKILL.md#codex-workers): a headless `codex exec` sandboxed to the ticket's worktree, whose changes the orchestrator commits and pushes. With `implement`, switch your current session to the ticket's model and effort before starting.
 
 ## Status and evidence
 
