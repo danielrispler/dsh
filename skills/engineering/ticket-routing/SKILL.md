@@ -54,10 +54,10 @@ Done when every ticket has a well-formed route line the user has seen.
 
 Launch a fresh worker with its own model and effort for each ticket, even for a linear chain.
 
-1. **Start of a run.** Run the harness section's pre-run check, when it has one.
+1. **Start of a run.** Run the harness section's pre-run check, when it has one. When Claude Code orchestrates, then ask the [worker choice](#on-claude-code-with-codex-workers) before any worker launches.
 2. **At spawn time.** Re-read the ticket and re-check its route by the rules above. When the ticket grew, raise its tier and say why in the run's report; only the user lowers a tier. Read a missing or malformed route as `strong · effort high`; a `human` route is well-formed.
 3. **Launch** the implementer using the harness instructions below. Pass the tier's model and the route's effort on every call, including retries and escalations. The implementer that fixes a final code review's findings runs `strong · effort high`.
-4. **Escalation.** On a red check, resume the same implementer once with the check's failing tail (or launch a fresh one on the same tier when the harness cannot resume). A second red check, or an implementer that ends with an error, escalates the ticket one tier up at the same effort. Resolve the next model before discarding the previous worktree and branch and launching a fresh worker. If a `strong` ticket fails, report it to the user.
+4. **Escalation.** On a red check, resume the same implementer once with the check's failing tail (or launch a fresh one on the same tier when the harness cannot resume). A second red check, or an implementer that ends with an error, escalates the ticket one tier up at the same effort. Resolve the next model before discarding the previous worktree and branch and launching a fresh worker. If a `strong` ticket fails, report it to the user. Under a worker choice, escalation can cross harnesses: see [Escalation across harnesses](#on-claude-code-with-codex-workers).
 5. **Route outcome.** In each ticket's closing comment (or the PR body when no issue closes), add one line starting exactly `Route outcome:`: each attempt's tier·effort and candidate (`<harness>/<model>`), then its result (`pass`, `red`, `error`, or a Codex worker's `silent` or `limit`), joined by `→`. For example `Route outcome: cheap·medium codex/gpt-6-luna → red,red → medium·medium claude/sonnet → pass`. These lines are the evidence for retuning the rules.
 
 ## Working a ticket in the current session
@@ -79,8 +79,17 @@ When working a ticket in the current session (`implement`), state the ticket's r
 
 ## On Claude Code, with Codex workers
 
-When Claude Code orchestrates and a ticket's worker is Codex, run the worker headless with `codex exec`, its model from the [Codex table](#on-codex).
+When Claude Code orchestrates, the user picks each run's worker harness, and a ticket whose worker is Codex runs headless with `codex exec`, its model from the [Codex table](#on-codex). `/implement` never asks: it works in the current session.
 
+- **Worker choice.** Check which of `codex`, `agy` and `opencode` are installed with `command -v`. Ask one question, offering only the presets whose CLIs are installed (none, when only Claude Code is): only Claude Code, only Codex, split by tier, split by percent, custom. Resolve the answer to a tier → harness map, then each tier's model by [Models](#models) for its harness.
+  - Only Claude Code: every tier on Claude.
+  - Only Codex: every tier on Codex, `strong` on Codex's `strong` model.
+  - Split by tier: `strong` on Claude, `medium` and `cheap` on Codex.
+  - Split by percent: ask the share (25, 50, 75 or a typed number). Sort the tickets `cheap`, `medium`, `strong`, ties in ticket order. The first `ceil(tickets × share)` go to Codex, the rest to Claude.
+  - Custom: take a typed tier → harness mapping, such as "cheap agy, rest cc". Refuse a harness that is not installed, naming the installed ones, and ask again.
+  - Whatever the choice, Claude workers run the final-review fixer and any ticket whose brief names a real-agent trial or a command the user must run.
+  - State the choice and each tier's model in the run's report.
+- **Escalation across harnesses.** A ticket that fails on its last Codex tier goes to Claude `opus`. Under only Codex, a failed `strong` ticket stops: ask the user whether to hand it to Claude `opus` or move it to a follow-up.
 - **Launch** a background shell task from the ticket's worktree, with the events and last-message files outside the worktree so they stay out of its diff:
   ```sh
   codex exec -C <worktree> -m <model> -c model_reasoning_effort=<effort> -s workspace-write -c sandbox_workspace_write.network_access=true --json -o <last-message file> "<brief>" > <events file>
