@@ -7,7 +7,7 @@ description: Route each ticket to a model tier and effort, so easy tickets run o
 
 Every ticket carries a **route**: a tier, an effort and a one-line reason. Drafting a breakdown writes the route; spawning an implementer obeys it. Where an installed ticket skill and this one differ on routing or risk isolation, follow this one.
 
-Repo settings (the tier-to-model mapping, extra risk areas) live in the repo's `AGENTS.md` or `CLAUDE.md`; also read `docs/agents/ticket-routing.md` when it exists. When both set a mapping, `AGENTS.md`/`CLAUDE.md` wins; risk areas from both apply.
+Read repo settings in `AGENTS.md` or `CLAUDE.md` and in `docs/agents/ticket-routing.md` when it exists. Combine extra risk areas from both sources.
 
 ## Terms
 
@@ -38,7 +38,9 @@ Effort is `medium` on every tier. It is `high` only when the reason names a risk
 
 ## Models
 
-Each tier maps to one model, set in the repo settings. With no mapping there, use the harness section below when it covers your harness; otherwise ask the user once for the mapping and suggest they add it to `AGENTS.md`. Only the user moves a model between tiers.
+For the active harness and ticket tier, use the first model set in `AGENTS.md` or `CLAUDE.md`, then `docs/agents/ticket-routing.md`, then the harness default below. Resolve each tier independently so a partial repo mapping inherits defaults for other tiers.
+
+If the tier has no model or the selected model is unavailable, ask the user once for a model for that harness and tier. Wait for their answer before starting the attempt, and suggest recording the choice in the repo settings. Only the user moves a model between tiers.
 
 ## Drafting a breakdown
 
@@ -48,23 +50,23 @@ Each tier maps to one model, set in the repo settings. With no mapping there, us
 
 Done when every ticket has a well-formed route line the user has seen.
 
-## Spawning implementers
+## Launching implementers
 
-Routing works only when each ticket gets its own implementer subagent, spawned with its own model and effort: a run that works tickets one after another in its own session keeps one model throughout. Spawn per ticket, even for a linear chain.
+Launch a fresh worker with its own model and effort for each ticket, even for a linear chain.
 
 1. **Start of a run.** Run the harness section's pre-run check, when it has one.
 2. **At spawn time.** Re-read the ticket and re-check its route by the rules above. When the ticket grew, raise its tier and say why in the run's report; only the user lowers a tier. Read a missing or malformed route as `strong · effort high`; a `human` route is well-formed.
-3. **Spawn** every implementer as a fresh subagent by the harness section's spawning rule, passing the tier's model and the route's effort on every call, retries and escalations included. The implementer that fixes a final code review's findings runs `strong · effort high`.
-4. **Escalation.** On a red check, resume the same implementer once with the check's failing tail (or spawn a fresh one on the same tier when the harness cannot resume). A second red check, or an implementer that ends with an error, escalates the ticket one tier up at the same effort: discard its worktree and branch, and spawn the next tier's implementer fresh. A `strong` ticket has no tier above it: report it to the user.
+3. **Launch** the implementer using the harness instructions below. Pass the tier's model and the route's effort on every call, including retries and escalations. The implementer that fixes a final code review's findings runs `strong · effort high`.
+4. **Escalation.** On a red check, resume the same implementer once with the check's failing tail (or launch a fresh one on the same tier when the harness cannot resume). A second red check, or an implementer that ends with an error, escalates the ticket one tier up at the same effort. Resolve the next model before discarding the previous worktree and branch and launching a fresh worker. If a `strong` ticket fails, report it to the user.
 5. **Route outcome.** In each ticket's closing comment (or the PR body when no issue closes), add one line starting exactly `Route outcome:`: each attempt's tier·effort and model, then its result (`pass`, `red`, `error`), joined by `→`. For example `Route outcome: cheap·medium haiku → red,red → medium·medium sonnet → pass`. These lines are the evidence for retuning the rules.
 
 ## Working a ticket in the current session
 
-When a ticket is worked in this session rather than by a spawned implementer (`implement`), the session cannot change its own model or effort. Before starting, state the ticket's route and the model and effort it maps to. When the session's differ, ask the user to switch (on Claude Code, `/model` and `/effort`) and wait. There is no escalation; still add the `Route outcome:` line with the session's model.
+When working a ticket in the current session (`implement`), state the ticket's route and the model and effort it maps to before starting. If they differ from the session settings, ask the user to switch (on Claude Code, `/model` and `/effort`) and wait. Keep any retries in this session and add the `Route outcome:` line with the session's model.
 
 ## On Claude Code
 
-- **Default models**, when the repo settings set none:
+- **Default models** by tier:
 
   | Tier | Model |
   |------|-------|
@@ -85,3 +87,8 @@ When a ticket is worked in this session rather than by a spawned implementer (`i
   | `medium` | `gpt-6.2-sol` |
   | `cheap` | `gpt-6-luna` |
 - **Spawning.** Use `spawn_agent`, passing `model` and `reasoning_effort` from the route. Pass `reasoning_effort` even when the tool schema does not list it: `spawn_agent` accepts it (openai/codex#26948).
+
+## On Antigravity CLI (`agy`)
+
+- **Default model.** `cheap` uses `gemini-4-hydrogen-medium`. Set `medium` and `strong` in the repo settings. Use `agy models` to check the available model IDs.
+- **Launching.** From the ticket's worktree, run `agy --print "<ticket prompt>" --model "<model>" --effort "<effort>" --output-format json`. Save the `conversation_id` from the result. To retry the same worker, run from the same worktree with the failing check output and add `--conversation "<conversation_id>"`. [Antigravity CLI headless mode](https://antigravity.google/docs/cli/headless/)
