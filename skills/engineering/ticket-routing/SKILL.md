@@ -28,7 +28,7 @@ A ticket is `cheap` only when all five hold:
 4. It changes no architecture: no new module boundary, no public interface other code depends on.
 5. It edits about three source files at most, not counting tests and docs.
 
-A well-specified ticket outside the risk areas that misses another rule is `medium`; presentational UI is `medium`. A ticket in a risk area, or with any design left open, is `strong`. File count and a new module raise the tier, never the effort.
+A well-specified ticket outside the risk areas that misses another rule is `medium`; presentational UI is `medium`. A ticket in a risk area, or with any design left open, is `strong`. File count and a new module can lift `cheap` to `medium`, never to `strong`, and never raise the effort. Complexity, centrality and edge cases alone never make a ticket `strong`: a well-specified ticket outside the risk areas is `medium`, with `effort high` only when its stated tests cannot catch an edge case.
 
 A ticket only the user can do (a hand check, labelling) routes `- **Route:** human — <reason>`. Label it with the tracker's label for human work (such as `ready-for-human`) in place of `ready-for-agent`. No implementer is spawned for it: hand it to the user, and its dependents wait until the user reports it done.
 
@@ -44,7 +44,7 @@ If the tier has no model or the selected model is unavailable, ask the user once
 
 ## Drafting a breakdown
 
-1. Route every ticket by the tier and effort rules, with a reason that names what decided it (the risk area, the open choice, the file count).
+1. Route every ticket by the tier and effort rules, with a reason that names what decided it (the risk area, the open choice, the file count). Before showing the breakdown, check every `strong` reason: it must name a risk area the ticket really touches (verify a claimed stored shape against the code) or the design choice it leaves open. If it names neither, route the ticket `medium`.
 2. **Risk isolation.** When a small part of a ticket carries all its risk (a stored type, the wire fields) and the rest is routine, cut that part into its own `strong` ticket that the rest is blocked by, so the rest routes lower. Cut only when the rest is about three source files or more and each ticket stays verifiable by its own tests; otherwise keep one ticket at the higher tier.
 3. Show each ticket's route in the breakdown, so the user approves routes with the ticket list.
 
