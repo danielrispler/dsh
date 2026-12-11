@@ -43,13 +43,14 @@ export const options = (argv, config = {}) => {
 export const SKIPPED = "skipped: no risk match";
 
 // Each file the diff touches: its paths before and after the change (a deleted or renamed file
-// counts too) and the text of the lines it adds or removes.
+// counts too) and the text of the lines it adds or removes. A binary, empty or mode-only change
+// has no ---/+++ lines; its one path is in the `diff --git a/P b/P` header.
 const files = (diff) =>
   diff.split(/^(?=diff --git )/m).map((section) => {
     const [head, ...hunks] = section.split(/^(?=@@ )/m);
     const paths = head
       .split("\n")
-      .map((line) => /^(?:--- a\/|\+\+\+ b\/|rename from |rename to )(.*)$/.exec(line)?.[1]?.replace(/\t$/, ""))
+      .map((line) => (/^diff --git a\/(.*) b\/\1$/.exec(line) ?? /^(?:--- a\/|\+\+\+ b\/|rename from |rename to )(.*)$/.exec(line))?.[1]?.replace(/\t$/, ""))
       .filter(Boolean);
     const lines = hunks.join("").split("\n").filter((line) => /^[+-]/.test(line)).map((line) => line.slice(1));
     return { paths: [...new Set(paths)], lines };
@@ -58,8 +59,11 @@ const files = (diff) =>
 // A `risky` path: a glob, or with a trailing `/` everything under that folder.
 const under = (pattern, path) => (pattern.endsWith("/") ? path.startsWith(pattern) : matchesGlob(path, pattern));
 
-/** Why this diff gets a review, from the config's `risky` rules and the rules module's `rules(hunks)`, or that it gets none. */
-export const decide = (opts, { diff, config, rules }) => {
+// The ticket the review is for: `--issue`, else the number of an `issue-<n>-` branch name; null without one.
+const ticket = (opts, branch) => opts.issue ?? (Number(/(?:^|\/)issue-(\d+)(?:-|$)/.exec(branch ?? "")?.[1]) || null);
+
+/** Why this diff gets a review, from the config's `risky` rules and the rules module's `decide(hunks, { branch, issue })`, or that it gets none. */
+export const decide = (opts, { diff, config, rules, branch = null }) => {
   if (opts.force) return { review: true, why: "--force" };
   const why = new Set();
   for (const file of files(diff))
@@ -68,24 +72,26 @@ export const decide = (opts, { diff, config, rules }) => {
       if (lines && !file.lines.some((line) => lines.test(line))) continue;
       for (const path of file.paths) if (under(rule.path, path)) why.add(`${rule.label}: ${path}`);
     }
-  for (const reason of rules?.(hunks(diff)) ?? []) why.add(reason);
+  for (const reason of rules?.(hunks(diff), { branch, issue: ticket(opts, branch) }) ?? []) why.add(reason);
   return why.size ? { review: true, why: [...why].join("; ") } : { review: false, line: SKIPPED };
 };
 
-// What a rules module's `decide` gets: each hunk's file after the change (the old path for a
-// deletion), the new-side numbers of its changed lines (a removal counts at the line that follows
-// it) and the hunk's text.
+// What a rules module's `decide` gets: each hunk's file after the change, the new-side numbers of
+// its changed lines (a removal counts at the line that follows it) and the hunk's text. A deleted
+// file has no new side, so its hunks name the old path and the removed lines' old-side numbers.
 const hunks = (diff) =>
   diff.split(/^(?=diff --git )/m).flatMap((section) => {
     const [head, ...parts] = section.split(/^(?=@@ )/m);
     const path = (prefix) => new RegExp(`^${prefix}(.*)$`, "m").exec(head)?.[1]?.replace(/\t$/, "");
     const file = path("\\+\\+\\+ b/") ?? path("--- a/");
+    const deleted = /^\+\+\+ \/dev\/null$/m.test(head);
     return parts.map((text) => {
-      let line = Number(/^@@ -\d+(?:,\d+)? \+(\d+)/.exec(text)?.[1] ?? 0);
+      const [, from, to] = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(text) ?? [];
+      let line = Number((deleted ? from : to) ?? 0);
       const lines = [];
       for (const row of text.split("\n").slice(1)) {
         if (row[0] === "+") lines.push(line++);
-        else if (row[0] === "-") lines.push(line);
+        else if (row[0] === "-") lines.push(deleted ? line++ : line);
         else if (row[0] === " ") line++;
       }
       return { file, lines: [...new Set(lines)], text };
@@ -98,7 +104,7 @@ const RULES = "docs/agents/outside-review.rules.mjs";
 export const loadRules = async (top) => {
   if (!existsSync(join(top, RULES))) return null;
   const { decide } = await import(pathToFileURL(join(top, RULES)).href);
-  if (typeof decide !== "function") throw new Error(`${RULES} must export decide(hunks)`);
+  if (typeof decide !== "function") throw new Error(`${RULES} must export decide(hunks, { branch, issue })`);
   return decide;
 };
 
@@ -125,8 +131,8 @@ const SCHEMA = {
 
 // What the reviewer is asked. It names files by absolute path, the only form its read tool takes,
 // and holds no at-sign: a file mentioned that way may be read with no tool call, past the hook.
-export const brief = (folder) => `You are reviewing a code change for defects, before its pull request is opened.
-
+export const brief = (folder, issue) => `You are reviewing a code change for defects, before its pull request is opened.
+${issue ? `\nTicket: #${issue}\n` : ""}
 You can change nothing. Your only working tool is read_file, and it takes absolute paths only. Do not try to write a file or run a command: those calls are denied, and so is a read outside ${folder}.
 
 - The change, as a unified diff: ${folder}/review/diff.patch
@@ -273,7 +279,7 @@ export const spawned = (args, more, limit, started = () => {}, signal) =>
 
 const CONFIG = "docs/agents/outside-review.json";
 
-/** The config of the repo in the working directory; `{}` when it has none. */
+/** The config of the checkout at `top`; `{}` when it has none. */
 const readConfig = (top) => {
   if (!top || !existsSync(join(top, CONFIG))) return {};
   try {
@@ -294,7 +300,7 @@ const main = async (opts, config, rules) => {
   const git = (...args) => run("git", args).trimEnd();
   const notes = [];
   const baseRef = config.base ?? "origin/main";
-  const floors = config.floors ?? FLOORS.agy;
+  const floors = { ...FLOORS.agy, ...config.floors };
   // A remote branch is fetched first, so the diff is not against a stale copy of it.
   const [remote, ...branch] = baseRef.split("/");
   if (branch.length && safe(() => run("git", ["fetch", "--quiet", remote, branch.join("/")], { timeout: 30_000 }), null) === null)
@@ -307,9 +313,9 @@ const main = async (opts, config, rules) => {
   // cannot be written changes nothing else.
   const record = (entry, kept) =>
     safe(() => {
-      const main = dirname(git("rev-parse", "--path-format=absolute", "--git-common-dir"));
-      git("-C", main, "check-ignore", "--quiet", "local-evidence/outside-review/runs.jsonl");
-      const folder = join(main, "local-evidence/outside-review");
+      const checkout = dirname(git("rev-parse", "--path-format=absolute", "--git-common-dir"));
+      git("-C", checkout, "check-ignore", "--quiet", "local-evidence/outside-review/runs.jsonl");
+      const folder = join(checkout, "local-evidence/outside-review");
       mkdirSync(folder, { recursive: true });
       appendFileSync(join(folder, "runs.jsonl"), JSON.stringify({ at: new Date().toISOString(), ...about, ...entry }) + "\n");
       if (kept) writeFileSync(join(folder, kept.name), kept.text);
@@ -320,12 +326,12 @@ const main = async (opts, config, rules) => {
   };
   const diff = git("-c", "core.quotepath=false", "diff", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", base, head);
   if (!diff) return skip(`skipped: no change between ${base.slice(0, 9)} and HEAD`);
-  const decided = decide(opts, { diff, config, rules });
+  const decided = decide(opts, { diff, config, rules, branch: about.branch });
   if (!decided.review) return skip(decided.line);
   const before = git("status", "--porcelain");
   if (before) notes.push("note: uncommitted changes are not reviewed; the review reads HEAD");
   // Before any quota is spent: the findings must have somewhere to go.
-  if (safe(() => mkdirSync(opts.out, { recursive: true }), null) === null) throw new Usage(`--out ${opts.out} cannot be made`);
+  if (safe(() => mkdirSync(opts.out, { recursive: true }), null) === null) return skip(`review unavailable: --out ${opts.out} cannot be made`);
 
   // --force too: a review under the floor would spend the quota the floor keeps.
   const quotaBefore = quotaLeft();
@@ -367,9 +373,9 @@ const main = async (opts, config, rules) => {
     writeFileSync(join(folder, "review/tree.txt"), absolute(git("-c", "core.quotepath=false", "ls-tree", "-r", "--name-only", head)));
     writeFileSync(join(folder, "review/schema.json"), JSON.stringify(SCHEMA));
     readOnly(folder, log);
-    const args = agyArgs(opts, { schema: join(folder, "review/schema.json"), prompt: brief(folder) });
+    const args = agyArgs(opts, { schema: join(folder, "review/schema.json"), prompt: brief(folder, ticket(opts, about.branch)) });
     const ran = await spawned(args, { cwd: folder }, (TIMEOUT_MINUTES + 2) * 60_000, undefined, abort.signal);
-    if (abort.signal.aborted) return;
+    if (abort.signal.aborted) throw new Error("the review was interrupted");
     const decisions = hookDecisions(log);
     const result = outcome({ ...ran, reads: allowedReads(decisions) });
     const dirty = safe(() => git("-C", repo, "status", "--porcelain"), "");
@@ -412,7 +418,6 @@ const main = async (opts, config, rules) => {
       console.error(`Warning: could not clean up outside review workspace ${folder}: ${error.message}`);
     } finally {
       for (const signal of signals) process.off(signal, onSignal);
-      if (abort.signal.aborted) process.exitCode = 1;
     }
   }
   record({ verdict, why: decided.why, ...cost }, kept);
