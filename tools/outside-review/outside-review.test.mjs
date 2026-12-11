@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { SKIPPED, agyArgs, brief, decide, options, outcome, quota, underFloors } from "./outside-review.mjs";
+import { SKIPPED, agyArgs, brief, decide, loadRules, options, outcome, quota, underFloors } from "./outside-review.mjs";
 
 test("the model comes from the config unless --model names another, and defaults to the tool's", () => {
   assert.equal(options([]).model, "gemini-4-neon-medium");
@@ -412,5 +412,42 @@ test("a wrong option exits 2 with the usage, before any review", (t) => {
   assert.equal(ran.status, 2);
   assert.match(ran.stderr, /unknown or incomplete option --modle\nusage: dsh-outside-review/);
   assert.deepEqual(s.agyRuns(), []);
+});
+
+test("a rules module's reasons alone make a diff reviewed, and with JSON rules they are combined and deduplicated", () => {
+  const diff = adds("src/auth/session/token.ts", 3, "x = 1");
+  const rules = () => ["custom thing", "auth changed: src/auth/session/token.ts", "custom thing"];
+  assert.deepEqual(decide(quiet, { diff, config: {}, rules }), { review: true, why: "custom thing; auth changed: src/auth/session/token.ts" });
+  assert.deepEqual(decide(quiet, { diff, config, rules }), { review: true, why: "auth changed: src/auth/session/token.ts; custom thing" });
+  assert.deepEqual(decide(quiet, { diff: adds("README.md", 3, "x"), config, rules: () => [] }), { review: false, line: SKIPPED });
+});
+
+test("decide(hunks) gets each hunk's file after the change, its changed line numbers and its text", () => {
+  const diff = [
+    "diff --git a/old.txt b/new.txt", "similarity index 90%", "rename from old.txt", "rename to new.txt",
+    "--- a/old.txt", "+++ b/new.txt", "@@ -1,3 +1,4 @@", " a", "-b", "+B", "+B2", " c", "",
+    "diff --git a/gone.txt b/gone.txt", "deleted file mode 100644", "--- a/gone.txt", "+++ /dev/null", "@@ -1 +0,0 @@", "-x", "",
+  ].join("\n");
+  let seen;
+  decide(quiet, { diff, config: {}, rules: (hunks) => ((seen = hunks), []) });
+  assert.equal(seen.length, 2);
+  assert.equal(seen[0].file, "new.txt");
+  assert.deepEqual(seen[0].lines, [2, 3]);
+  assert.match(seen[0].text, /^@@ -1,3 \+1,4 @@\n a\n-b\n\+B\n\+B2\n c/);
+  assert.equal(seen[1].file, "gone.txt");
+});
+
+test("the rules module is loaded only from the checkout it is given, and a checkout without one gets none", async () => {
+  const top = mkdtempSync(join(tmpdir(), "rules-"));
+  assert.equal(await loadRules(top), null);
+  mkdirSync(join(top, "docs/agents"), { recursive: true });
+  writeFileSync(join(top, "docs/agents/outside-review.rules.mjs"), 'export const decide = (hunks) => hunks.map((h) => "saw " + h.file);\n');
+  assert.deepEqual((await loadRules(top))([{ file: "a" }]), ["saw a"]);
+  const bad = mkdtempSync(join(tmpdir(), "rules-"));
+  mkdirSync(join(bad, "docs/agents"), { recursive: true });
+  writeFileSync(join(bad, "docs/agents/outside-review.rules.mjs"), "export const other = 1;\n");
+  await assert.rejects(loadRules(bad), /decide/);
+  rmSync(top, { recursive: true });
+  rmSync(bad, { recursive: true });
 });
 

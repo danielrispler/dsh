@@ -20,6 +20,7 @@ import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, matchesGlob } from "node:path";
+import { pathToFileURL } from "node:url";
 
 export const DEFAULT_MODEL = "gemini-4-neon-medium";
 const TIMEOUT_MINUTES = 15;
@@ -57,8 +58,8 @@ const files = (diff) =>
 // A `risky` path: a glob, or with a trailing `/` everything under that folder.
 const under = (pattern, path) => (pattern.endsWith("/") ? path.startsWith(pattern) : matchesGlob(path, pattern));
 
-/** Why this diff gets a review, from the config's `risky` rules, or that it gets none. */
-export const decide = (opts, { diff, config }) => {
+/** Why this diff gets a review, from the config's `risky` rules and the rules module's `rules(hunks)`, or that it gets none. */
+export const decide = (opts, { diff, config, rules }) => {
   if (opts.force) return { review: true, why: "--force" };
   const why = new Set();
   for (const file of files(diff))
@@ -67,7 +68,38 @@ export const decide = (opts, { diff, config }) => {
       if (lines && !file.lines.some((line) => lines.test(line))) continue;
       for (const path of file.paths) if (under(rule.path, path)) why.add(`${rule.label}: ${path}`);
     }
+  for (const reason of rules?.(hunks(diff)) ?? []) why.add(reason);
   return why.size ? { review: true, why: [...why].join("; ") } : { review: false, line: SKIPPED };
+};
+
+// What a rules module's `decide` gets: each hunk's file after the change (the old path for a
+// deletion), the new-side numbers of its changed lines (a removal counts at the line that follows
+// it) and the hunk's text.
+const hunks = (diff) =>
+  diff.split(/^(?=diff --git )/m).flatMap((section) => {
+    const [head, ...parts] = section.split(/^(?=@@ )/m);
+    const path = (prefix) => new RegExp(`^${prefix}(.*)$`, "m").exec(head)?.[1]?.replace(/\t$/, "");
+    const file = path("\\+\\+\\+ b/") ?? path("--- a/");
+    return parts.map((text) => {
+      let line = Number(/^@@ -\d+(?:,\d+)? \+(\d+)/.exec(text)?.[1] ?? 0);
+      const lines = [];
+      for (const row of text.split("\n").slice(1)) {
+        if (row[0] === "+") lines.push(line++);
+        else if (row[0] === "-") lines.push(line);
+        else if (row[0] === " ") line++;
+      }
+      return { file, lines: [...new Set(lines)], text };
+    });
+  });
+
+const RULES = "docs/agents/outside-review.rules.mjs";
+
+/** `decide` of the rules module in the checkout at `top`; null when it has none. */
+export const loadRules = async (top) => {
+  if (!existsSync(join(top, RULES))) return null;
+  const { decide } = await import(pathToFileURL(join(top, RULES)).href);
+  if (typeof decide !== "function") throw new Error(`${RULES} must export decide(hunks)`);
+  return decide;
 };
 
 /** The findings' shape, enforced by `agy --json-schema`. */
@@ -242,8 +274,7 @@ export const spawned = (args, more, limit, started = () => {}, signal) =>
 const CONFIG = "docs/agents/outside-review.json";
 
 /** The config of the repo in the working directory; `{}` when it has none. */
-const readConfig = () => {
-  const top = safe(() => execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(), null);
+const readConfig = (top) => {
   if (!top || !existsSync(join(top, CONFIG))) return {};
   try {
     const config = JSON.parse(readFileSync(join(top, CONFIG), "utf8"));
@@ -257,7 +288,7 @@ const readConfig = () => {
   }
 };
 
-const main = async (opts, config) => {
+const main = async (opts, config, rules) => {
   const run = (command, args, more = {}) =>
     execFileSync(command, args, { encoding: "utf8", maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "pipe"], ...more });
   const git = (...args) => run("git", args).trimEnd();
@@ -289,7 +320,7 @@ const main = async (opts, config) => {
   };
   const diff = git("-c", "core.quotepath=false", "diff", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", base, head);
   if (!diff) return skip(`skipped: no change between ${base.slice(0, 9)} and HEAD`);
-  const decided = decide(opts, { diff, config });
+  const decided = decide(opts, { diff, config, rules });
   if (!decided.review) return skip(decided.line);
   const before = git("status", "--porcelain");
   if (before) notes.push("note: uncommitted changes are not reviewed; the review reads HEAD");
@@ -391,8 +422,10 @@ const main = async (opts, config) => {
 // `import.meta.filename` is the real path; the command on the PATH is a symlink to it.
 if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) {
   try {
-    const config = readConfig();
-    await main(options(process.argv.slice(2), config), config);
+    // Both come from the checkout being reviewed, never from the tool's own folder.
+    const top = safe(() => execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(), null);
+    const config = readConfig(top);
+    await main(options(process.argv.slice(2), config), config, top && (await loadRules(top)));
   } catch (error) {
     if (error instanceof Usage) {
       console.error(`${error.message}\nusage: dsh-outside-review [--force] [--issue <n>] [--model <id>] [--out <folder>]`);
