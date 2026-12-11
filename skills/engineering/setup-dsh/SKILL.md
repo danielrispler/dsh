@@ -1,6 +1,6 @@
 ---
 name: setup-dsh
-description: Configure this repo for the dsh skills that need per-repo settings (ship-it, release, explainer output folder). Run once per repo, or again to change a setting.
+description: Configure this repo for the dsh skills that need per-repo settings (ship-it, release, explainer output folder, outside review). Run once per repo, or again to change a setting.
 disable-model-invocation: true
 ---
 
@@ -14,6 +14,7 @@ Write the per-repo docs the dsh skills read, under `docs/agents/`. This is a pro
 | `docs/agents/release.md` | `release` | the skill stops and asks for this setup |
 | `docs/agents/explanations.md` | `dsh-explain-diff`, `dsh-session-brief` | pages go to `~/code-explanations/<project>/` |
 | `docs/agents/ticket-routing.md` | `ticket-routing` | the skill's default risk areas and models |
+| `docs/agents/outside-review.json` | `dsh-outside-review` | every diff is `skipped: no risk match` |
 
 ## 1. Explore
 
@@ -36,6 +37,25 @@ Summarise what is present and missing, then take the sections in order: one sect
 **Section D — Ticket routing.** Read `ticket-routing` for model defaults by harness and tier. Ask about extra risk areas, model overrides, and models for tiers the repo uses that have no default. Write `docs/agents/ticket-routing.md` only for those repo settings. Either way, offer “When drafting tickets or spawning implementers, use `$ticket-routing`” for `AGENTS.md`.
 
 **Section E — Worktrees.** Optional; recommend yes. Skip it when `AGENTS.md` already holds the worktree rule (it names `.claude/worktrees/`). On yes, write this rule to `AGENTS.md`: each implementation (`$implement`, or an `$implement-spec` implementer subagent) works in its own worktree under `.claude/worktrees/` on its own branch, created with `EnterWorktree` or `isolation: "worktree"`; the main checkout stays on the default branch. When the repo has a `Cargo.toml`, add: each worktree keeps its own `target/` and never shares `CARGO_TARGET_DIR`; without a `Cargo.toml`, leave that sentence out. Then run `git check-ignore .claude/worktrees/`; when it prints nothing, offer to add `.claude/worktrees/` to `.gitignore`. Done when the rule is in `AGENTS.md` (or already was) and `.claude/worktrees/` is ignored or the user declined the line.
+
+**Section F — Outside review.** Optional; recommend yes. `dsh-outside-review` has Gemini, through `agy`, read a risky diff before its PR opens. Take each part below only when it is missing: the steps are in `AGENTS.md` when it names `dsh-outside-review`; the config exists; `git check-ignore local-evidence/outside-review/runs.jsonl` prints a path.
+
+1. **Steps.** On yes, write this to `AGENTS.md`:
+
+   > ## Finish with a PR
+   >
+   > 1. Commit, then from the worktree run `dsh-outside-review --out <scratchpad>` as a background task, before `gh pr create`. Add `--issue <n>` when the branch name does not carry the ticket number. Its first line is the verdict.
+   > 2. On `reviewed: <n> findings`, check each finding in the file named on the `findings:` line against the code, fix the valid ones in one round, and commit. Do not re-run the review.
+   > 3. The PR body gets an "Outside review" section: the verdict line, which findings were fixed and which dismissed (and why), and the `cost:` line, which carries the Gemini quota left.
+   > 4. When the verdict says the quota stopped the review (`review unavailable: the Gemini quota is used up`, `review unavailable: the Gemini quota is under its floor (...)`, or `review unavailable: the Gemini quota could not be read`), once the PR is open also post that line as a comment on it, so the owner sees Gemini did not review it.
+> 5. On `skipped: ...` or `review unavailable: ...`, the section is that line, and the PR goes ahead. When the command is not found, the section is `review unavailable: dsh-outside-review is not installed`.
+
+2. **Risk rules.** Explore the repo for what a reviewer should see: auth, trust boundaries (parsers of external input, request handlers), schemas, migrations, secrets handling. Propose `risky` entries, each `{ "path": <glob>, "label": <what changed>, "lines"?: <regex> }`: a `path` ending in `/` matches everything under it, and `lines`, when present, must match an added or removed line of that file. Present them and let the user confirm, edit or drop each. Never write an unconfirmed rule. When exploration finds none, say so out loud: with no rules, every diff is `skipped: no risk match` until a rule is added or `--force` is passed; write no config unless the user wants one anyway.
+3. **Config.** Write the confirmed rules to `docs/agents/outside-review.json`. Add `base` only when the default branch is not `main` (`origin/<default>`), and `model` or `floors` only when the user names one; the tool has defaults for all three.
+4. **Rules module.** Only when a confirmed rule cannot be written as a glob plus a line regex (it needs to look at a hunk's content or its lines together), write `docs/agents/outside-review.rules.mjs` exporting `decide(hunks)`, which returns a list of reason strings. Each hunk is `{ file, lines, text }`: its file after the change, the new-side numbers of its changed lines, and its diff text. Its reasons are added to those of the JSON rules. Without such a rule, write no module.
+5. **Run log.** The tool appends one line per run to `local-evidence/outside-review/runs.jsonl` in the main checkout, and only where git ignores it. When `git check-ignore` prints nothing, add `local-evidence/` to `.gitignore`.
+
+Done when the steps are in `AGENTS.md`, the config holds the confirmed rules (or the user heard there were none), and `local-evidence/` is ignored.
 
 ## 3. Write
 
