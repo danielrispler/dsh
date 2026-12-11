@@ -35,6 +35,8 @@ Summarise what is present and missing, then take the sections in order: one sect
 
 **Section D — Ticket routing.** Read `ticket-routing` for model defaults by harness and tier. Ask about extra risk areas, model overrides, and models for tiers the repo uses that have no default. Write `docs/agents/ticket-routing.md` only for those repo settings. Either way, offer “When drafting tickets or spawning implementers, use `$ticket-routing`” for `AGENTS.md`.
 
+**Section E — Worktrees.** Optional; recommend yes. Skip it when `AGENTS.md` already holds the worktree rule (it names `.claude/worktrees/`). On yes, write this rule to `AGENTS.md`: each implementation (`$implement`, or an `$implement-spec` implementer subagent) works in its own worktree under `.claude/worktrees/` on its own branch, created with `EnterWorktree` or `isolation: "worktree"`; the main checkout stays on the default branch. When the repo has a `Cargo.toml`, add: each worktree keeps its own `target/` and never shares `CARGO_TARGET_DIR`; without a `Cargo.toml`, leave that sentence out. Then run `git check-ignore .claude/worktrees/`; when it prints nothing, offer to add `.claude/worktrees/` to `.gitignore`. Done when the rule is in `AGENTS.md` (or already was) and `.claude/worktrees/` is ignored or the user declined the line.
+
 ## 3. Write
 
 Write each agreed doc as short labelled sections matching the section's list, in the repo's own words; where a setting lives in another doc, write a link to its section. Show the files written. Done when every section is either written, pointed to an existing doc, or skipped with the user's agreement.
