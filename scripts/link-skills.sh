@@ -7,6 +7,7 @@ set -euo pipefail
 #   Antigravity  ~/.gemini/config/skills.json, one absolute entry per bucket
 # deprecated/ is never linked. in-progress/ is linked so drafts
 # can be tried in real repos before promotion.
+# It also links dsh's commands into ~/.local/bin: dsh-outside-review.
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 BUCKETS=(engineering productivity in-progress)
@@ -53,6 +54,16 @@ for DEST in "${DESTS[@]}"; do
     done
   done
 done
+
+# Commands: dsh's tools on the PATH, linked into ~/.local/bin.
+BIN="$HOME/.local/bin"
+mkdir -p "$BIN"
+ln -sfn "$REPO/tools/outside-review/outside-review.mjs" "$BIN/dsh-outside-review"
+echo "linked $BIN/dsh-outside-review -> $REPO/tools/outside-review/outside-review.mjs"
+case ":$PATH:" in
+  *":$BIN:"*) ;;
+  *) echo "note: $BIN is not on your PATH; add it to run dsh-outside-review" >&2 ;;
+esac
 
 # Antigravity reads skill folders from config entries; paths must be absolute.
 if [ -d "$(dirname "$GEMINI")" ]; then
