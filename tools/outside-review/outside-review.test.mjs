@@ -54,6 +54,17 @@ test("a removed line matches a line regex, and a deleted or renamed file matches
   assert.match(decide(quiet, { diff: renamed, config }).why, /a migration changed: db\/migrations\/00[34]_cache\.sql/);
 });
 
+test("a binary file, an empty new file and a mode-only change match their path", () => {
+  const path = "db/migrations/005_seed.bin";
+  const why = `a migration changed: ${path}`;
+  const diffs = {
+    binary: [`diff --git a/${path} b/${path}`, "new file mode 100644", "index 0000000..1234567", `Binary files /dev/null and b/${path} differ`, ""],
+    empty: [`diff --git a/${path} b/${path}`, "new file mode 100644", "index 0000000..e69de29", ""],
+    "mode-only": [`diff --git a/${path} b/${path}`, "old mode 100644", "new mode 100755", ""],
+  };
+  for (const [name, lines] of Object.entries(diffs)) assert.deepEqual(decide(quiet, { diff: lines.join("\n"), config }), { review: true, why }, name);
+});
+
 test("a file beside a risky path, or a line the regex does not match, gets no review", () => {
   for (const diff of [
     adds("src/authz.ts", 3, "x = 1"),
@@ -125,6 +136,24 @@ test("the brief gives absolute paths and no @ mention, which agy may read withou
   assert.ok(!prompt.includes("@"));
   for (const path of ["review/diff.patch", "review/changed.txt", "review/tree.txt", "repo"])
     assert.ok(prompt.includes(`/tmp/outside-review-x/${path}`), path);
+});
+
+test("the brief names the ticket on a `Ticket: #<n>` line, and has no such line without one", () => {
+  assert.match(brief("/w", 55), /\nTicket: #55\n/);
+  assert.doesNotMatch(brief("/w", null), /Ticket:/);
+});
+
+test("the rules module gets the branch and the ticket, from --issue or else an `issue-<n>-` branch name", () => {
+  const diff = adds("README.md", 3, "x");
+  const seen = (opts, branch) => {
+    let context;
+    decide(opts, { diff, config: {}, branch, rules: (_, more) => ((context = more), []) });
+    return context;
+  };
+  assert.deepEqual(seen(options(["--issue", "12"]), "issue-57-fix"), { branch: "issue-57-fix", issue: 12 });
+  assert.deepEqual(seen(quiet, "issue-57-fix"), { branch: "issue-57-fix", issue: 57 });
+  assert.deepEqual(seen(quiet, "feat/issue-8"), { branch: "feat/issue-8", issue: 8 });
+  assert.deepEqual(seen(quiet, "issue-outside-review"), { branch: "issue-outside-review", issue: null });
 });
 
 test("the Gemini quota left is read from agy's usage report, and checked against floors", () => {
@@ -211,7 +240,8 @@ function fakeAgy() {
   const arg = (name) => process.argv[process.argv.indexOf(name) + 1];
   const read = call("read_file", { Path: join(process.cwd(), "review/diff.patch") });
   const write = call("write_file", { Path: join(process.cwd(), "repo/x"), Content: "x" });
-  const run = { cwd: process.cwd(), model: arg("--model"), worktree: existsSync("repo/.git"), read, write };
+  const ticket = /^Ticket: #\d+$/m.exec(arg("-p"))?.[0] ?? null;
+  const run = { cwd: process.cwd(), model: arg("--model"), worktree: existsSync("repo/.git"), read, write, ticket };
   appendFileSync(join(dir, "agy-runs.jsonl"), JSON.stringify(run) + "\n");
   if (env.FAKE_AGY === "exit3") process.exit(3);
   if (env.FAKE_AGY === "write") writeFileSync("repo/slipped.txt", "past the hook");
@@ -336,6 +366,9 @@ test("the quota floors come from the config, with the tool's floors when it has 
   assert.equal(own.runs().at(-1).verdict, verdict(ran));
   const tools = scratch(t);
   assert.equal(verdict(tools.run([], { FAKE_AGY_5H: "0.4" })), "review unavailable: the Gemini quota is under its floor (5h 40% left, floor 50%)");
+  // A config that sets one window keeps the tool's floor for the others.
+  const partial = scratch(t, { config: { ...risky, floors: { "5h": 0.2 } } });
+  assert.equal(verdict(partial.run([], { FAKE_AGY_WEEKLY: "0.05" })), "review unavailable: the Gemini quota is under its floor (weekly 5% left, floor 10%)");
 });
 
 test("the model comes from the config, and --model overrides it", (t) => {
@@ -349,6 +382,14 @@ test("the base comes from the config", (t) => {
   const s = scratch(t, { config: { ...risky, base: "origin/release" } });
   s.git("push", "--quiet", "origin", "change:release");
   assert.match(verdict(s.run()), /^skipped: no change between \w{9} and HEAD$/);
+});
+
+test("the brief names the ticket from --issue, else from an `issue-<n>-` branch name", (t) => {
+  const s = scratch(t);
+  s.git("checkout", "--quiet", "-b", "issue-57-ttl");
+  s.run();
+  s.run(["--issue", "12"]);
+  assert.deepEqual(s.agyRuns().map((run) => run.ticket), ["Ticket: #57", "Ticket: #12"]);
 });
 
 test("--force reviews a diff no rule names", (t) => {
@@ -374,13 +415,15 @@ test("a review cut by agy's exit code 3 is `review unavailable`, exits 0 and lea
   assert.deepEqual(s.left(), nothingLeft);
 });
 
-test("interruption stops the review's process group and removes its worktree", { skip: process.platform === "win32" }, async (t) => {
+test("interruption prints `review unavailable`, exits 0, stops the review's process group and removes its worktree", { skip: process.platform === "win32" }, async (t) => {
   const s = scratch(t);
-  const runner = spawn("dsh-outside-review", ["--out", join(s.dir, "out")], { cwd: s.repo, env: { ...s.env, FAKE_AGY: "sleep" }, stdio: ["ignore", "ignore", "pipe"] });
+  const runner = spawn("dsh-outside-review", ["--out", join(s.dir, "out")], { cwd: s.repo, env: { ...s.env, FAKE_AGY: "sleep" }, stdio: ["ignore", "pipe", "pipe"] });
   t.after(() => runner.exitCode === null && runner.signalCode === null && runner.kill("SIGKILL"));
   const closed = once(runner, "close");
   let errors = "";
+  let output = "";
   runner.stderr.on("data", (data) => (errors += data));
+  runner.stdout.on("data", (data) => (output += data));
   const ready = join(s.dir, "ready");
   for (let i = 0; i < 200 && !existsSync(ready) && runner.exitCode === null; i++) await delay(25);
   assert.ok(existsSync(ready), errors || "the stand-in agy did not start");
@@ -390,7 +433,8 @@ test("interruption stops the review's process group and removes its worktree", {
   await delay(1);
   runner.kill("SIGINT");
   const [code] = await closed;
-  assert.equal(code, 1, errors);
+  assert.equal(code, 0, errors);
+  assert.equal(output.split("\n")[0], "review unavailable: the review was interrupted");
   assert.equal(existsSync(workspace), false, errors);
   assert.deepEqual(s.left(), nothingLeft);
   await delay(1050);
@@ -404,6 +448,15 @@ test("link-skills.sh installs dsh-outside-review in ~/.local/bin", (t) => {
   assert.equal(ran.status, 0, ran.stderr);
   const command = join(home, ".local/bin/dsh-outside-review");
   assert.equal(existsSync(command) && realpathSync(command), tool);
+});
+
+test("an --out folder that cannot be made is `review unavailable`, exits 0, before agy runs", (t) => {
+  const s = scratch(t);
+  const out = join(s.dir, "bin/agy/out");
+  const ran = s.run(["--out", out]);
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.equal(verdict(ran), `review unavailable: --out ${out} cannot be made`);
+  assert.deepEqual(s.agyRuns(), []);
 });
 
 test("a wrong option exits 2 with the usage, before any review", (t) => {
@@ -426,7 +479,7 @@ test("decide(hunks) gets each hunk's file after the change, its changed line num
   const diff = [
     "diff --git a/old.txt b/new.txt", "similarity index 90%", "rename from old.txt", "rename to new.txt",
     "--- a/old.txt", "+++ b/new.txt", "@@ -1,3 +1,4 @@", " a", "-b", "+B", "+B2", " c", "",
-    "diff --git a/gone.txt b/gone.txt", "deleted file mode 100644", "--- a/gone.txt", "+++ /dev/null", "@@ -1 +0,0 @@", "-x", "",
+    "diff --git a/gone.txt b/gone.txt", "deleted file mode 100644", "--- a/gone.txt", "+++ /dev/null", "@@ -1,2 +0,0 @@", "-x", "-y", "",
   ].join("\n");
   let seen;
   decide(quiet, { diff, config: {}, rules: (hunks) => ((seen = hunks), []) });
@@ -435,6 +488,8 @@ test("decide(hunks) gets each hunk's file after the change, its changed line num
   assert.deepEqual(seen[0].lines, [2, 3]);
   assert.match(seen[0].text, /^@@ -1,3 \+1,4 @@\n a\n-b\n\+B\n\+B2\n c/);
   assert.equal(seen[1].file, "gone.txt");
+  // A deleted file has no new side: its numbers are the removed lines' in the old file.
+  assert.deepEqual(seen[1].lines, [1, 2]);
 });
 
 test("the rules module is loaded only from the checkout it is given, and a checkout without one gets none", async () => {

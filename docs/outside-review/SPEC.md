@@ -8,7 +8,7 @@ Worktrees have the same problem. When two sessions share one checkout, one sessi
 
 ## Solution
 
-The outside review becomes one tool in dsh, run as the `dsh-outside-review` command, which `link-skills.sh` installs on the PATH. The tool holds no repo's rules. Each repo describes its risks in `docs/agents/outside-review.json`: the base branch, the model, the quota floors, and risk rules, each a path glob with a label and an optional line regex. A repo whose rules need code adds `docs/agents/outside-review.rules.mjs`, exporting `decide(hunks)`; its reasons are added to those of the JSON rules.
+The outside review becomes one tool in dsh, run as the `dsh-outside-review` command, which `link-skills.sh` installs on the PATH. The tool holds no repo's rules. Each repo describes its risks in `docs/agents/outside-review.json`: the base branch, the model, the quota floors, and risk rules, each a path glob with a label and an optional line regex. A repo whose rules need code adds `docs/agents/outside-review.rules.mjs`, exporting `decide(hunks, { branch, issue })`; its reasons are added to those of the JSON rules.
 
 `setup-dsh` gains two optional sections. Section E, Worktrees, writes the worktree rule into `AGENTS.md`. Section F, Outside review, writes the "Finish with a PR" steps, the config with risk rules proposed from exploring the repo, and the `.gitignore` entry for the run log.
 
@@ -63,9 +63,9 @@ Each of the three repos with its own copy then moves to the shared tool by runni
 - **The config contract.** `docs/agents/outside-review.json`, every field optional:
   - `base`: the branch whose merge-base bounds the diff; default `origin/main`.
   - `model`: the `agy` model; default the tool's; `--model` overrides it.
-  - `floors`: quota floors by window; default the tool's.
+  - `floors`: quota floors by window; a window it leaves out keeps the tool's floor.
   - `risky`: a list of `{ path, label, lines? }`. `path` is a glob, and a pattern ending in `/` matches everything under it. `lines`, when present, is a regex that must match an added or removed line of that file's hunks. A match adds `<label>: <path>` to the reasons.
-- **The rules module contract.** `docs/agents/outside-review.rules.mjs` may export `decide(hunks)`, returning a list of reason strings. `hunks` is the tool's parsed diff: each hunk's file after the change, the changed line numbers, and the hunk's text. The module is repo code, run with the repo's trust; the tool imports it only from the reviewed checkout.
+- **The rules module contract.** `docs/agents/outside-review.rules.mjs` may export `decide(hunks, { branch, issue })`, returning a list of reason strings. `hunks` is the tool's parsed diff: each hunk's file after the change, the changed line numbers, and the hunk's text. `branch` is the reviewed branch; `issue` is the ticket number from `--issue` or an `issue-<n>-` branch name, else null. A module that reads only `hunks` works unchanged. The module is repo code, run with the repo's trust; the tool imports it only from the reviewed checkout.
 - **Risk decision.** Reasons from `risky` and from `decide` are combined and deduplicated. No reasons, and no `--force`, gives `skipped: no risk match`. A docs-only diff counts as no risk unless a rule names it.
 - **What the tool keeps.** The diff since the merge-base, the throwaway folder with a detached worktree, the deny hook, the `agy` call with its JSON schema and 15-minute cut, quota reading against floors, the run log, the verdict line, exit 0, and the clean-tree check after the review.
 - **Exports for repo scripts.** The module keeps exporting the `agy` helpers, `allowedReads`, `hookDecisions`, `readOnly`, `quotaLeft`, `underFloors` and the default floors, so a repo's critic or delegate script imports them from the shared module.
