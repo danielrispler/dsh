@@ -15,6 +15,11 @@ Read repo settings in `AGENTS.md` or `CLAUDE.md` and in `docs/agents/ticket-rout
   `- **Route:** <tier> · effort <medium|high> — <reason>`
   For example `- **Route:** cheap · effort medium — renames one field in three tests, no stored type`.
 - **Tier**: `strong`, `medium` or `cheap`, named for the ticket's difficulty, never for a model.
+- **Harness**: the agent CLI that runs an implementer: `claude`, `codex` or `agy`.
+- **Family**: a line of models whose newer versions replace the older ones, such as `astra` or `neon`.
+- **Model map**: for one harness, what each tier uses, as the repo settings record it: a family, which follows its newest version, or one fixed model.
+- **Catalog**: the list of models a harness itself reports as available.
+- **Candidate**: the harness and model of one attempt, written `<harness>/<model>`.
 - **Risk area**: persistence (changing a stored shape, a lock or the write rules; saving through an existing store's interface is not), stored or wire types, queues, concurrency, a trust boundary, risky UI (how the page redraws, layout switching, event-handler lifetimes), and any area the repo settings add.
 - **Presentational UI**: every other UI change: copy, CSS, labels, placement, a new control over existing state.
 
