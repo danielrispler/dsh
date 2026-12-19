@@ -1,4 +1,4 @@
-// Repo self-check: plugins/ ↔ marketplace.json ↔ enabledPlugins sync. No network.
+// Repo self-check: plugins/ ↔ marketplace.json ↔ enabledPlugins sync, and no dated model IDs in ticket-routing or setup-dsh. No network.
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
