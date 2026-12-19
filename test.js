@@ -46,3 +46,15 @@ if (existsSync(pluginsDir)) {
   }
   console.log(`ok: ${dirs.length} plugins — plugins/ ↔ marketplace.json ↔ enabledPlugins in sync`);
 }
+
+// --- Model map: ticket-routing and setup-dsh text keeps no dated model IDs ---
+// Dated Codex (gpt-<n>…) and Gemini (gemini-<n>-…) IDs go stale; examples use placeholders.
+const datedId = /\b(?:gpt-\d|gemini-\d+-)/;
+for (const skill of ['ticket-routing', 'setup-dsh']) {
+  const dir = join(repo, 'skills', 'engineering', skill);
+  for (const f of readdirSync(dir).filter((n) => n.endsWith('.md'))) {
+    const hit = readFileSync(join(dir, f), 'utf8').split('\n').findIndex((l) => datedId.test(l));
+    assert.equal(hit, -1, `${skill}/${f}:${hit + 1} names a dated model ID; use a placeholder`);
+  }
+}
+console.log('ok: ticket-routing and setup-dsh name no dated model IDs');
