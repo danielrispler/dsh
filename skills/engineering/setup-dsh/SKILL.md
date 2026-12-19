@@ -37,7 +37,7 @@ Summarise what is present and missing, then take the sections in order: one sect
 **Section D — Ticket routing.** Ask about extra risk areas first. Then record the model map (terms as in `ticket-routing`: Harness, Family, Model map, Catalog), one installed harness at a time (Codex, `agy`; Claude Code too, only to override its aliases):
 
 1. **Offer the catalog.** Offer to run `codex debug models` or `agy models`, and say both run outside the sandbox. On yes, read the families from the output.
-2. **Ask for each tier** (`strong`, `medium`, `cheap`) the repo uses. Suggest families, never versions: `astra`/`sol`/`luna` for Codex, `neon`/`carbon`/`hydrogen` for `agy`, checked against the catalog when it was read. Save a fixed model (an ID with a hyphen, with `<effort>` in place of the effort for `agy`) only when the user asks for one.
+2. **Ask for each tier** (`strong`, `medium`, `cheap`) the repo uses. Suggest families, never versions: `astra`/`sol`/`luna` for Codex, `neon`/`carbon`/`helium` for `agy`, checked against the catalog when it was read. Save a fixed model (an ID with a hyphen, with `<effort>` in place of the effort for `agy`) only when the user asks for one.
 3. **Command failed or declined:** the user types the entries, families or fixed IDs, and setup goes on.
 
 Write `docs/agents/ticket-routing.md` with only the tiers and risk areas the user set; a tier left unset keeps `ticket-routing`'s own behaviour. Done when each installed harness has been offered the catalog and each tier is written or left unset on purpose. Either way, offer “When drafting tickets or spawning implementers, use `$ticket-routing`” for `AGENTS.md`.
