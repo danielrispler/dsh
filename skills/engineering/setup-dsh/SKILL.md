@@ -34,7 +34,13 @@ Summarise what is present and missing, then take the sections in order: one sect
 
 **Section C — Explanations.** The folder for explainer pages. Recommend the default `~/code-explanations/<project>/`; on that answer, write no file.
 
-**Section D — Ticket routing.** Read `ticket-routing` for model defaults by harness and tier. Ask about extra risk areas, model overrides, and models for tiers the repo uses that have no default. Write `docs/agents/ticket-routing.md` only for those repo settings. Either way, offer “When drafting tickets or spawning implementers, use `$ticket-routing`” for `AGENTS.md`.
+**Section D — Ticket routing.** Ask about extra risk areas first. Then record the model map (terms as in `ticket-routing`: Harness, Family, Model map, Catalog), one installed harness at a time (Codex, `agy`; Claude Code too, only to override its aliases):
+
+1. **Offer the catalog.** Offer to run `codex debug models` or `agy models`, and say both run outside the sandbox. On yes, read the families from the output.
+2. **Ask for each tier** (`strong`, `medium`, `cheap`) the repo uses. Suggest families, never versions: `astra`/`sol`/`luna` for Codex, `neon`/`carbon`/`hydrogen` for `agy`, checked against the catalog when it was read. Save a fixed model (an ID with a hyphen, with `<effort>` in place of the effort for `agy`) only when the user asks for one.
+3. **Command failed or declined:** the user types the entries, families or fixed IDs, and setup goes on.
+
+Write `docs/agents/ticket-routing.md` with only the tiers and risk areas the user set; a tier left unset keeps `ticket-routing`'s own behaviour. Done when each installed harness has been offered the catalog and each tier is written or left unset on purpose. Either way, offer “When drafting tickets or spawning implementers, use `$ticket-routing`” for `AGENTS.md`.
 
 **Section E — Worktrees.** Optional; recommend yes. Skip it when `AGENTS.md` already holds the worktree rule (it names `.claude/worktrees/`). On yes, write this rule to `AGENTS.md`: each implementation (`$implement`, or an `$implement-spec` implementer subagent) works in its own worktree under `.claude/worktrees/` on its own branch, created with `EnterWorktree` or `isolation: "worktree"`; the main checkout stays on the default branch. When the repo has a `Cargo.toml`, add: each worktree keeps its own `target/` and never shares `CARGO_TARGET_DIR`; without a `Cargo.toml`, leave that sentence out. Then run `git check-ignore .claude/worktrees/`; when it prints nothing, offer to add `.claude/worktrees/` to `.gitignore`. Done when the rule is in `AGENTS.md` (or already was) and `.claude/worktrees/` is ignored or the user declined the line.
 
