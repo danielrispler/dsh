@@ -75,7 +75,7 @@ For each checked tier:
 
 ### Asking
 
-Ask one question per harness and tier, and use the answer for this run only. When the catalog was read, suggest a family (Codex: `astra` for `strong`, `sol` for `medium`, `luna` for `cheap`; `agy`, only for an existing entry that failed: `neon`, `carbon`, `hydrogen`), resolve a family answer against that catalog, and print the line to add to the model map so the user can save it. When the catalog could not be read, ask for a concrete model ID, suggest no family and print no line. Never edit the settings mid-run. Only the user moves a model between tiers.
+Ask one question per harness and tier, and use the answer for this run only. When the catalog was read, suggest a family (Codex: `astra` for `strong`, `sol` for `medium`, `luna` for `cheap`; `agy`, only for an existing entry that failed: `neon`, `carbon`, `helium`), resolve a family answer against that catalog, and print the line to add to the model map so the user can save it. When the catalog could not be read, ask for a concrete model ID, suggest no family and print no line. Never edit the settings mid-run. Only the user moves a model between tiers.
 
 When a launch is refused because the model is unavailable, ask once for a model for that harness and tier before the next attempt, by the same rules.
 
