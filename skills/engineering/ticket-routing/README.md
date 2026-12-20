@@ -33,6 +33,8 @@ Put model overrides and extra risk areas in `docs/agents/ticket-routing.md` or i
 
 **Worker choice.** When Claude Code runs `implement-spec`, it asks once at the start who implements: only Claude Code, only Codex, split by tier, split by percent, or a custom mapping. It offers only choices that can run: `agy` counts only for tiers its model map covers, and the question is skipped when Codex is absent and `agy` covers no tier. It never reads a CLI's login files, so you say which plans to use. The final-review fixer and tickets that need you to run something stay on Claude Code. A ticket that fails on Codex or `agy` climbs to `medium`, then to Claude Code `opus`; a failed `strong` one waits for your call. `implement` does not ask.
 
+**Two workers at a time, heavy checks queued.** `implement-spec` keeps at most two workers active. In a repo whose heavy checks queue in [Muzzle](https://github.com/mu-crew/muzzle) (set up with `/setup-dsh`), Codex workers get write access to Muzzle's state folder, the skill asks for `BASH_MAX_TIMEOUT_MS=1800000` on Claude Code, and each run ends with a row in the [gate log](../../../docs/worker-scheduling/runs.md).
+
 **Each ticket gets its own worker.** `implement-spec` launches workers with the tools described in the skill. Antigravity uses a fresh `agy` session in the ticket's worktree. From Claude Code, a ticket can also run on a [Codex worker](SKILL.md#codex-workers): a headless `codex exec` sandboxed to the ticket's worktree, whose changes the orchestrator commits and pushes. With `implement`, switch your current session to the ticket's model and effort before starting.
 
 ## Status and evidence
