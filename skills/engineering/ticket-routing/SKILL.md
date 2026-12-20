@@ -91,11 +91,21 @@ Done when every ticket has a well-formed route line the user has seen.
 
 Launch a fresh worker with its own model and effort for each ticket, even for a linear chain.
 
-1. **Start of a run.** Run the harness section's pre-run check, when it has one. When Claude Code orchestrates, then make the [worker choice](#worker-choice). Then [check the model map](#checking-the-model-map). Then state in the run's report the worker choice (`only Claude Code` when no worker harness can run) and each harness's resolved model ID per tier (for `agy`, one per effort used). Only then launch the first worker.
+1. **Start of a run.** Run the harness section's pre-run check, when it has one, and the [heavy gates](#heavy-gates) check. When Claude Code orchestrates, then make the [worker choice](#worker-choice). Then [check the model map](#checking-the-model-map). Then state in the run's report the worker choice (`only Claude Code` when no worker harness can run) and each harness's resolved model ID per tier (for `agy`, one per effort used). Note the run's start time. Only then launch the first worker. Keep at most **2** workers active at once; launch the next eligible ticket when one finishes.
 2. **At spawn time.** Re-read the ticket and re-check its route by the rules above. When the ticket grew, raise its tier and say why in the run's report; only the user lowers a tier. Read a missing or malformed route as `strong · effort high`; a `human` route is well-formed.
 3. **Launch** the implementer using the harness instructions below. Pass the tier's model and the route's effort on every call, including retries and escalations. The implementer that fixes a final code review's findings runs `strong · effort high`.
 4. **Escalation.** On a red check, resume the same implementer once with the check's failing tail (or launch a fresh one on the same tier when the harness cannot resume). A second red check, or an implementer that ends with an error, escalates the ticket one tier up at the same effort. Resolve the next model by [Models](#models) before discarding the previous worktree and branch and launching a fresh worker. If a `strong` ticket fails, report it to the user. A ticket on Codex or `agy` escalates by [Escalation across harnesses](#escalation-across-harnesses).
 5. **Route outcome.** In each ticket's closing comment (or the PR body when no issue closes), add one line starting exactly `Route outcome:`: each attempt's tier·effort and candidate (`<harness>/<resolved model ID>`, never the family), then its result (`pass`, `red`, `error`, or a Codex worker's `silent` or `limit`), joined by `→`. For example `Route outcome: cheap·medium codex/gpt-<version>-luna → red,red → medium·medium codex/gpt-<version>-sol → pass`. These lines are the evidence for retuning the rules.
+6. **Gate log.** At the end of a run in a repo with [heavy gates](#heavy-gates) that had two workers active at once, add its row to the gate log.
+
+## Heavy gates
+
+A repo can send its heavy checks (a full build and test, a browser suite) through [Muzzle](https://github.com/mu-crew/muzzle)'s queue, which every repo and session on the machine shares: its gate scripts queue themselves when `muzzle` is on `PATH` (`setup-dsh` section G), and its `AGENTS.md` says so. The rest of this section applies only when `command -v muzzle` prints a path and `AGENTS.md` names `muzzle`.
+
+- **Check.** A gate can wait 600 s in the queue and then run 900 s. On Claude Code, run `printenv BASH_MAX_TIMEOUT_MS`; when it prints nothing or less than `1800000`, ask the user to set `BASH_MAX_TIMEOUT_MS` to `1800000` in their Claude Code settings' `env`, and launch no worker until it is set or the user says to go on.
+- **Brief.** Tell every worker: run a gate as a background task and wait for it to exit, or in the foreground with a 1,800,000 ms timeout; never wrap it in `timeout`. A muzzle exit 75 means the queue was full for 600 s and nothing ran: retry once, then report it.
+- **Codex.** Muzzle keeps its queue in `$XDG_STATE_HOME/muzzle`, else `~/.local/state/muzzle`. Add `--add-dir <that folder, absolute>` to both [Codex worker](#codex-workers) commands, before `resume`; without it every gate fails on the state lock. A gate writes no events while it waits or runs, so a Codex worker is `silent` only after 30 minutes, not 15.
+- **Gate log.** Run `muzzle report --since <run start, ISO 8601 UTC> --by repo`. Add one row to `docs/worker-scheduling/runs.md` in the dsh checkout this skill is linked from (resolve this file's real path; that checkout's root is three folders up), or, when there is none, give the row in the run's report. The row holds the date, the most workers active at once, each rule's run count, wait p50/p90 and run p50/p90, any muzzle exit 75 or 125, any `muzzle is not on PATH` line or gate run outside the queue, and a note when the machine felt slow. dsh is public: write no repo name, path, ticket number or title.
 
 ## Working a ticket in the current session
 
@@ -145,7 +155,7 @@ A failed attempt on Codex or `agy` moves the ticket by its own tier: `cheap` →
   ```sh
   codex exec -C <worktree> -m <model> -c model_reasoning_effort=<effort> -s workspace-write -c sandbox_workspace_write.network_access=true --json -o <last-message file> resume <session id> - < <tail file> > <events file>
   ```
-- **`silent`.** The events file has not grown for 15 minutes. Kill the worker and escalate as for `error`.
+- **`silent`.** The events file has not grown for 15 minutes (30 in a repo with [heavy gates](#heavy-gates)). Kill the worker and escalate as for `error`.
 - **`limit`.** A `turn.failed` or `error` event, or the last message, says Codex's usage limit is reached. Launch no more workers, let running ones finish and take their results, then ask the user how to go on before spending Claude Code usage on the ticket.
 
 ## On Codex
