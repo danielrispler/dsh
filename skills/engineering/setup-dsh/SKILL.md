@@ -95,10 +95,10 @@ Done when the steps are in `AGENTS.md`, the config holds the confirmed rules (or
    ```
 
 3. **Test.** Add a test in the repo's test runner that drives the script with a `PATH` holding no `muzzle` (the command runs, its exit code passes through) and with a fake `muzzle` that records its arguments and runs what follows `--` with `MUZZLE_HOLD` set (the rule, both timeouts, `--report` with a path holding a space, the caps). A test that runs inside a gate inherits `IN_MUZZLE` and `MUZZLE_HOLD`: clear them where they change what is tested.
-4. **`AGENTS.md`.** Write: the gates queue in muzzle when it is installed; a gate can wait 10 minutes before it runs, so run it as a background task or in the foreground with a 30-minute timeout, never inside `timeout`.
-5. **Machine.** Muzzle's config and state are the user's, shared by every repo: print, never write, the `[[rule]]` entries for `~/.config/muzzle/config.toml` (a top-level `slots` and `orphan_ttl = 1200` when the file has none). Tell the user to add Muzzle's state folder (`~/.local/state/muzzle`) to Claude Code's `sandbox.filesystem.allowWrite`. Then, from the sandbox, run `muzzle run --rule <rule> --timeout 10 -- true` and confirm it exits 0.
+4. **`AGENTS.md`.** Write: the gates queue in muzzle when it is installed; a gate can wait 10 minutes before it runs, so run it as a background task or in the foreground with a 30-minute timeout, never inside `timeout`; on Claude Code, run it with the Bash sandbox disabled, since a sandboxed gate deletes other callers' tickets from the queue.
+5. **Machine.** Muzzle's config and state are the user's, shared by every repo: print, never write, the `[[rule]]` entries for `~/.config/muzzle/config.toml` (a top-level `slots` and `orphan_ttl = 1200` when the file has none). Tell the user not to add Muzzle's state folder (`~/.local/state/muzzle`) to Claude Code's `sandbox.filesystem.allowWrite`, and to remove it when it is there: without it a sandboxed gate fails on the state lock instead of deleting other callers' tickets. Then, outside the sandbox, run `muzzle run --rule <rule> --timeout 10 -- true` and confirm it exits 0.
 
-Done when every confirmed gate goes through the script, its test passes, `AGENTS.md` holds the rule, and the sandboxed test claim exited 0 or the user heard why it did not.
+Done when every confirmed gate goes through the script, its test passes, `AGENTS.md` holds the rule, and the test claim exited 0 or the user heard why it did not.
 
 ## 3. Write
 

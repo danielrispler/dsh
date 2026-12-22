@@ -7,7 +7,7 @@ For [#68](https://github.com/danielrispler/dsh/issues/68). The [decision record]
 - **Two workers.** `implement-spec` keeps at most two implementers active at once ([ticket-routing](../../skills/engineering/ticket-routing/SKILL.md#launching-implementers)). Raise it to three or four only after the [gate log](runs.md) shows short waits.
 - **Gates queue in Muzzle.** A repo opts in through `setup-dsh` section G: its gate scripts follow Muzzle's D20 recipe (an `IN_MUZZLE` guard, `command -v muzzle`, the plain command when Muzzle is absent, Muzzle's error when it fails). They pass `--rule`, never `--slots`, so the weights stay in `~/.config/muzzle/config.toml`. They set the tools' own parallelism only after admission, and use `--timeout 600 --run-timeout 900`, never an outer `timeout`. An existing lock stays as the fallback and is skipped under `MUZZLE_HOLD`.
 - **No hooks, no allow rules.** No `muzzle hook` for Claude Code or Codex, and no allow rule for `muzzle run`: a matched hook approves whole compound commands.
-- **Shared state.** Every caller writes the same `~/.local/state/muzzle`: Claude Code through `sandbox.filesystem.allowWrite`, Codex through `--add-dir` (the grant carries over on resume).
+- **Shared state.** Every caller writes the same `~/.local/state/muzzle`: Claude Code by running gates outside its sandbox, Codex through `--add-dir` (the grant carries over on resume). The folder stays out of Claude Code's `sandbox.filesystem.allowWrite` ([why](#claude-codes-sandbox-hides-other-callers)).
 - **Timeouts.** A gate can wait 600 s and run 900 s, so Claude Code needs `BASH_MAX_TIMEOUT_MS=1800000` and a Codex worker is `silent` only after 30 minutes.
 - **Tracking.** A multi-worker run ends with `muzzle report --since <start> --by repo` and one sanitized row in the [gate log](runs.md).
 
@@ -51,14 +51,21 @@ From 2026-12-20 on one 10-core, 32 GB Mac, with a Rust workspace whose full chec
 - The browser suite is the heaviest on responsiveness even with two jobs, so it keeps the whole budget.
 - Claude Code and Codex callers (a fresh `codex exec` and a resumed one) queued behind each other and were admitted within 62 ms of a release.
 
-## Seatbelt hides other callers
+## Claude Code's sandbox hides other callers
 
-macOS's sandbox lets a sandboxed process see only its own processes, so a sandboxed Muzzle caller misreads every other caller's claim. Muzzle 0.5.2's installed docs don't mention this.
+Claude Code's macOS sandbox (Seatbelt) lets a command see only its own processes, so a sandboxed Muzzle caller misreads every other caller's claim. Muzzle 0.5.2's installed docs don't mention this. Codex's `workspace-write` sandbox does not hide them: under `codex sandbox`, Muzzle listed an outside holder and waiter correctly and left both alone.
 
+- A sandboxed `muzzle run` that has to wait deletes the other waiters' tickets. They exit 125 with `ticket <n> vanished from the queue`, and nothing runs. `muzzle status` misreports but deletes nothing.
 - A live holder shows as `[dead-muzzle]` in a sandboxed `muzzle status`, and the queue shows `waiting: none` while one caller waits.
 - A sandboxed caller can't read the holder's CPU, so only `orphan_ttl` applies, and it frees a **live** claim. With `orphan_ttl = 30`, a sandboxed caller was admitted 40 s into a 90 s holder; the log recorded `killed: "orphan-ttl"` while the holder ran on to exit 0. The TTL appeared to count from the sandboxed caller's first look, not from the claim's start.
 
-Revisit after a week of real runs: whether any gate nears 20 minutes, and whether to report it upstream.
+On 2026-12-21 one sandboxed Claude Code browser suite waited about 150 s in the queue, and all 21 other tickets queued in that time vanished, from Codex workers and unsandboxed Claude Code callers alike. None vanished after it left. The orchestrator blamed Codex's sandbox and took its Codex workers out of Muzzle, so their builds ran on top of the slots.
+
+v1 first told users to add the state folder to `allowWrite`, which let sandboxed gates join the queue. Gates on Claude Code now run outside the sandbox.
+
+`muzzle report` cannot show this: exits 75 and 125 are never written to `runs.jsonl`. Its `unclaimed load` also overstates leaks, since it is `load1` minus the held slots and `load1` lags: the browser suite above peaks at 17.2 while holding 6 slots.
+
+Still open: whether any gate nears 20 minutes, and reporting the deleted tickets upstream.
 
 ## Deferred to v2
 
