@@ -5,7 +5,7 @@ description: Route each ticket to a model tier and effort, so easy tickets run o
 
 # Ticket routing
 
-Every ticket carries a **route**: a tier, an effort and a one-line reason. Drafting a breakdown writes the route; spawning an implementer obeys it. Where an installed ticket skill and this one differ on routing or risk isolation, follow this one.
+Every ticket carries a **route**: a tier, an effort and a one-line reason. Drafting a breakdown writes the route; spawning an implementer obeys it. Where an installed ticket skill and this one differ on routing, risk isolation or how many workers run at once, follow this one.
 
 Read repo settings in `AGENTS.md` or `CLAUDE.md` and in `docs/agents/ticket-routing.md` when it exists. Combine extra risk areas from both sources.
 
